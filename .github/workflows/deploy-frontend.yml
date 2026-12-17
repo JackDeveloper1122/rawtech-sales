@@ -70,4 +70,5 @@ jobs:
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes ${{ steps.dir.outputs.host }}"
           dir='${{ steps.dir.outputs.dir }}'
-          tar czf - -C frontend/dist . | $SSH "cd ~/$dir && rm -rf assets && tar xzf - && echo \"Deployed \$(ls | wc -l) items to ~/$dir\""
+          tar czf - -C frontend/dist . | $SSH "cd ~/$dir && rm -rf assets && tar xzf - && for f in index.php default.html default.htm index.htm; do [ -f \$f ] && grep -qi 'brand new' \$f && rm -f \$f && echo removed placeholder \$f; done; echo files: \$(ls -A | tr '\\n' ' ')" | tee out.txt
+          echo "::notice::$(tr '\n' ' ' < out.txt)"
