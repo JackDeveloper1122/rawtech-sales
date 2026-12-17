@@ -26,7 +26,23 @@ npm run dev      # http://localhost:5173
 npm run build    # type-check + production build into frontend/dist
 ```
 
-## Deploying the test site (Vercel)
+## Test site: rt-sales.websitedemolink.xyz (StackCP)
+
+Every push to `main` that touches `frontend/` builds the app and uploads it by FTP
+(`.github/workflows/deploy-frontend.yml`). It needs four repository secrets
+(GitHub → Settings → Secrets and variables → Actions → New repository secret):
+
+| Secret | Value |
+|---|---|
+| `FTP_SERVER` | StackCP FTP host (StackCP → FTP Accounts) |
+| `FTP_USERNAME` | FTP username |
+| `FTP_PASSWORD` | FTP password |
+| `FTP_TARGET_DIR` | Folder of the subdomain on the server, ending in `/` (e.g. `/public_html/rt-sales/`) |
+
+`frontend/public/.htaccess` sends every page URL to `index.html`, so links like `/visitors` work on refresh.
+To redeploy without a code change: GitHub → Actions → "Deploy frontend to StackCP" → Run workflow.
+
+## Alternative: Vercel
 
 `vercel.json` at the repo root already tells Vercel to build `frontend/`, so no settings are needed:
 
