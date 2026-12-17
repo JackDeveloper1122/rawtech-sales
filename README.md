@@ -28,16 +28,13 @@ npm run build    # type-check + production build into frontend/dist
 
 ## Test site: rt-sales.websitedemolink.xyz (StackCP)
 
-Every push to `main` that touches `frontend/` builds the app and uploads it by FTP
+Every push to `main` that touches `frontend/` builds the app and uploads it over SSH
 (`.github/workflows/deploy-frontend.yml`). It needs four repository secrets
 (GitHub → Settings → Secrets and variables → Actions → New repository secret):
 
 | Secret | Value |
 |---|---|
-| `FTP_SERVER` | StackCP FTP host (StackCP → FTP Accounts) |
-| `FTP_USERNAME` | FTP username |
-| `FTP_PASSWORD` | FTP password |
-| `FTP_TARGET_DIR` | Folder of the subdomain on the server, ending in `/` (e.g. `/public_html/rt-sales/`) |
+| `SSH_KEY` | Same private key as jaswal-corp; its public key is in StackCP → SSH Access for websitedemolink.xyz |
 
 `frontend/public/.htaccess` sends every page URL to `index.html`, so links like `/visitors` work on refresh.
 To redeploy without a code change: GitHub → Actions → "Deploy frontend to StackCP" → Run workflow.
