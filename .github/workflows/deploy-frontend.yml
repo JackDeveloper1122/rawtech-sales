@@ -1,5 +1,5 @@
 name: Deploy frontend to StackCP
-# Needs repo secret SSH_KEY.
+# Needs repo secret SSH_KEY (rtsales_deploy).
 
 on:
   push:
