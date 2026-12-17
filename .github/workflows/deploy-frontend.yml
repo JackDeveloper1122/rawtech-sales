@@ -16,7 +16,7 @@ concurrency:
 env:
   HOST: websitedemolink.xyz@ssh.us.stackcp.com
   # First folder that exists on the server wins. Set the repo variable TARGET_DIR to force one.
-  CANDIDATES: "public_html/rt-sales rt-sales.websitedemolink.xyz public_html/rt-sales.websitedemolink.xyz rt-sales"
+  CANDIDATES: "public_html/rt-sales rt-sales.websitedemolink.xyz public_html/rt-sales.websitedemolink.xyz rt-sales public_html"
 
 jobs:
   deploy:
@@ -48,7 +48,7 @@ jobs:
         id: dir
         run: |
           host=""
-          for h in websitedemolink.xyz@ssh.us.stackcp.com websitedemolink.xyz@ssh.gb.stackcp.com rt-sales.websitedemolink.xyz@ssh.us.stackcp.com rt-sales.websitedemolink.xyz@ssh.gb.stackcp.com; do
+          for h in rt-sales.websitedemolink.xyz@ssh.us.stackcp.com websitedemolink.xyz@ssh.us.stackcp.com websitedemolink.xyz@ssh.gb.stackcp.com rt-sales.websitedemolink.xyz@ssh.us.stackcp.com rt-sales.websitedemolink.xyz@ssh.gb.stackcp.com; do
             ssh-keyscan -p 22 "${h#*@}" >> ~/.ssh/known_hosts 2>/dev/null
             err=$(ssh -i ~/.ssh/deploy -p 22 -o BatchMode=yes -o ConnectTimeout=20 "$h" 'echo ok' 2>&1) && { host=$h; break; }
             echo "::warning::$h -> $(echo "$err" | tail -1)"
@@ -57,12 +57,12 @@ jobs:
           SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes $host"
           want='${{ vars.TARGET_DIR }}'
           list="${want:-$CANDIDATES}"
-          dir=$($SSH "for d in $list; do [ -d \"\$HOME/\$d\" ] && echo \"\$d\" && break; done")
+          dir=$($SSH "for d in $list; do [ -d \"\$HOME/\$d\" ] && echo \"\$d\" && break; done; true")
           if [ -z "$dir" ]; then
             echo "::error::Logged in as $host but no folder of: $list. Home has: $($SSH 'ls ~ | tr "\n" " "; echo; ls ~/public_html | tr "\n" " "')"
             exit 1
           fi
-          echo "::notice::Deploying to $host:~/$dir"
+          echo "::notice::Deploying to $host:~/$dir (home has: $($SSH 'ls ~ | tr "\n" " "'))"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
           echo "host=$host" >> "$GITHUB_OUTPUT"
 
