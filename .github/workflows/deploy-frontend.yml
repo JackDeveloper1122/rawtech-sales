@@ -1,4 +1,5 @@
 name: Deploy frontend to StackCP
+# Needs repo secret SSH_KEY.
 
 on:
   push:
