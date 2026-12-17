@@ -23,9 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -44,23 +44,30 @@ jobs:
           chmod 600 ~/.ssh/deploy
           ssh-keyscan -p 22 ssh.us.stackcp.com >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Find the subdomain folder
+      - name: Find login and subdomain folder
         id: dir
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes -o ConnectTimeout=20 $HOST"
+          host=""
+          for h in websitedemolink.xyz@ssh.us.stackcp.com websitedemolink.xyz@ssh.gb.stackcp.com rt-sales.websitedemolink.xyz@ssh.us.stackcp.com rt-sales.websitedemolink.xyz@ssh.gb.stackcp.com; do
+            ssh-keyscan -p 22 "${h#*@}" >> ~/.ssh/known_hosts 2>/dev/null
+            err=$(ssh -i ~/.ssh/deploy -p 22 -o BatchMode=yes -o ConnectTimeout=20 "$h" 'echo ok' 2>&1) && { host=$h; break; }
+            echo "::warning::$h -> $(echo "$err" | tail -1)"
+          done
+          [ -n "$host" ] || { echo "::error::SSH key not accepted for any websitedemolink.xyz login"; exit 1; }
+          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes $host"
           want='${{ vars.TARGET_DIR }}'
           list="${want:-$CANDIDATES}"
           dir=$($SSH "for d in $list; do [ -d \"\$HOME/\$d\" ] && echo \"\$d\" && break; done")
           if [ -z "$dir" ]; then
-            echo "::error::None of these folders exist on the server: $list"
-            echo "Home folder contains:"; $SSH 'ls -la ~; ls ~/public_html 2>/dev/null'
+            echo "::error::Logged in as $host but no folder of: $list. Home has: $($SSH 'ls ~ | tr "\n" " "; echo; ls ~/public_html | tr "\n" " "')"
             exit 1
           fi
-          echo "Deploying to ~/$dir"
+          echo "::notice::Deploying to $host:~/$dir"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
 
       - name: Upload
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes $HOST"
+          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes ${{ steps.dir.outputs.host }}"
           dir='${{ steps.dir.outputs.dir }}'
           tar czf - -C frontend/dist . | $SSH "cd ~/$dir && rm -rf assets && tar xzf - && echo \"Deployed \$(ls | wc -l) items to ~/$dir\""
