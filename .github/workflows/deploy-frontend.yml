@@ -10,11 +10,17 @@ on:
 
 concurrency:
   group: deploy-frontend
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  HOST: websitedemolink.xyz@ssh.us.stackcp.com
+  # First folder that exists on the server wins. Set the repo variable TARGET_DIR to force one.
+  CANDIDATES: "public_html/rt-sales rt-sales.websitedemolink.xyz public_html/rt-sales.websitedemolink.xyz rt-sales"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -24,18 +30,36 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install and build
+      - name: Build
         working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+        run: npm ci && npm run build
 
-      - name: Upload to rt-sales.websitedemolink.xyz
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
-          local-dir: frontend/dist/
-          server-dir: ${{ secrets.FTP_TARGET_DIR }}
+      - name: Set up SSH key
+        run: |
+          key='${{ secrets.SSH_KEY || secrets.JASWAL_SSH_KEY }}'
+          [ -n "$key" ] || { echo "::error::Add the repo secret SSH_KEY (the same private key as jaswal)."; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$key" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          ssh-keyscan -p 22 ssh.us.stackcp.com >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Find the subdomain folder
+        id: dir
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes -o ConnectTimeout=20 $HOST"
+          want='${{ vars.TARGET_DIR }}'
+          list="${want:-$CANDIDATES}"
+          dir=$($SSH "for d in $list; do [ -d \"\$HOME/\$d\" ] && echo \"\$d\" && break; done")
+          if [ -z "$dir" ]; then
+            echo "::error::None of these folders exist on the server: $list"
+            echo "Home folder contains:"; $SSH 'ls -la ~; ls ~/public_html 2>/dev/null'
+            exit 1
+          fi
+          echo "Deploying to ~/$dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Upload
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -p 22 -o BatchMode=yes $HOST"
+          dir='${{ steps.dir.outputs.dir }}'
+          tar czf - -C frontend/dist . | $SSH "cd ~/$dir && rm -rf assets && tar xzf - && echo \"Deployed \$(ls | wc -l) items to ~/$dir\""
