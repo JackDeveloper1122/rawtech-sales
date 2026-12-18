@@ -63,9 +63,9 @@ button { cursor: pointer; }
 
 /* Sidebar */
 .sidebar { width: 200px; flex: 0 0 200px; background: var(--nav-bg); color: var(--nav-text); display: flex; flex-direction: column; }
-.sidebar__logo { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 20px; color: #fff; text-decoration: none; }
+.sidebar__logo { height: 56px; display: flex; align-items: center; justify-content: center; padding: 0; color: #fff; text-decoration: none; }
 .sidebar__logo:hover { text-decoration: none; }
-.logo-mark { width: 28px; height: 28px; flex: 0 0 28px; display: block; }
+.logo-mark { width: 32px; height: 32px; flex: 0 0 32px; display: block; }
 .wordmark { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; }
 .wordmark span { font-weight: 450; color: var(--nav-muted); }
 .sidebar__status { padding: 6px 20px 14px; }

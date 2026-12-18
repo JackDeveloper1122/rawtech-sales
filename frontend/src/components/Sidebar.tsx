@@ -24,7 +24,6 @@ export default function Sidebar() {
     <nav aria-label="Main" className="sidebar">
       <Link to="/" className="sidebar__logo" aria-label="Rawtech Sales home">
         <img src={logoMark} alt="" className="logo-mark" />
-        <span className="wordmark label">Rawtech <span>Sales</span></span>
       </Link>
       <div className="sidebar__status">
         <label htmlFor="status" className="sr-only">Your status</label>
