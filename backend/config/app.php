@@ -13,7 +13,11 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'Rawtech Sales'),
+
+    // Where the dashboard runs (CORS) and where the chat widget script is served from.
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
+    'widget_url' => env('WIDGET_URL', 'https://chat.rawtech.io'),
 
     /*
     |--------------------------------------------------------------------------

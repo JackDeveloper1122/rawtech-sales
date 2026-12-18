@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Presenters\Present;
+use App\Models\AgentPersona;
+use App\Models\Brand;
+use App\Models\Conversation;
+use App\Models\Region;
+use App\Models\User;
+use App\Services\AgentResolver;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+
+class DashboardController extends Controller
+{
+    public function home(): JsonResponse
+    {
+        $since = Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay();
+        $today = Conversation::where('created_at', '>=', $since);
+
+        $total = (clone $today)->count();
+        $takenOver = (clone $today)->whereHas('messages', fn ($q) => $q->where('author', 'human'))->count();
+        $won = (clone $today)->where('status', 'won');
+
+        $attention = Conversation::where('status', 'open')
+            ->with('visitor', 'brand', 'persona', 'rep')
+            ->where(fn ($q) => $q->whereNotNull('pending_approval')
+                ->orWhereHas('visitor', fn ($v) => $v->where('lead_score', '>=', 80)))
+            ->latest('updated_at')->limit(20)->get()
+            ->map(fn (Conversation $c) => [
+                'conversation_id' => $c->id,
+                'visitor_id' => $c->visitor->public_id,
+                'visitor' => $c->visitor->displayName(),
+                'why' => $c->pending_approval
+                    ? 'Price approval: '.$c->pending_approval['formatted'].' custom package'
+                    : 'Hot lead ('.$c->visitor->lead_score.'), ready to buy',
+                'brand' => $c->brand->name,
+                'served_by' => $c->servedBy(),
+                'waiting_since' => $c->updated_at->toIso8601String(),
+            ]);
+
+        return response()->json([
+            'stats' => [
+                'chats' => $total,
+                'handled_by_ai' => $total - $takenOver,
+                'taken_over' => $takenOver,
+                'won' => (clone $won)->count(),
+                'revenue' => $this->revenueByCurrency($won->with('brand.region')->get()),
+            ],
+            'attention' => $attention,
+            'team' => $this->team($since),
+        ]);
+    }
+
+    public function monitor(Request $request): JsonResponse
+    {
+        $range = $request->query('range', 'today');
+        $since = match ($range) {
+            '7d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(7),
+            '30d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(30),
+            default => Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay(),
+        };
+
+        $brands = Brand::with('region', 'category')->get()->map(function (Brand $b) use ($since) {
+            $q = $b->conversations()->where('created_at', '>=', $since);
+            $won = (clone $q)->where('status', 'won')->get();
+
+            return [
+                'brand' => $b->name,
+                'region' => $b->region->code,
+                'chats' => (clone $q)->count(),
+                'won' => $won->count(),
+                'revenue' => $b->region->money((int) $won->sum('won_amount')),
+            ];
+        });
+
+        return response()->json(['range' => $range, 'team' => $this->team($since), 'brands' => $brands]);
+    }
+
+    private function team(Carbon $since): array
+    {
+        $reps = User::where('status', 'active')->with('category', 'region')->get()->map(function (User $u) use ($since) {
+            $convs = Conversation::where('user_id', $u->id)->where('created_at', '>=', $since)->with('brand.region')->get();
+            $onShift = $u->shift_start && $u->shift_end
+                && AgentResolver::onShift($u->shift_start, $u->shift_end, Carbon::now());
+
+            return [
+                'name' => $u->displayName(),
+                'kind' => 'rep',
+                'status' => ! $onShift ? 'Off shift' : ucfirst($u->presence),
+                'active_chats' => $convs->where('status', 'open')->where('owner', 'human')->count(),
+                'won' => $convs->where('status', 'won')->count(),
+                'revenue' => $this->revenueByCurrency($convs->where('status', 'won')),
+                'covers' => trim(($u->region?->code ?? '').' '.($u->category?->name ?? '')),
+            ];
+        });
+
+        $agents = AgentPersona::with('category', 'region')->get()->map(function (AgentPersona $p) use ($since) {
+            $convs = Conversation::where('agent_persona_id', $p->id)->where('created_at', '>=', $since)->with('brand.region')->get();
+
+            return [
+                'name' => $p->label(),
+                'kind' => 'agent',
+                'status' => 'Online',
+                'active_chats' => $convs->where('status', 'open')->where('owner', 'agent')->count(),
+                'won' => $convs->where('status', 'won')->count(),
+                'revenue' => $this->revenueByCurrency($convs->where('status', 'won')),
+                'covers' => $p->region->code.' '.$p->category->name,
+            ];
+        });
+
+        return $reps->concat($agents)->values()->all();
+    }
+
+    /** Won amounts per currency, e.g. ["£1,640", "$449"]. Mixed currencies are never added together. */
+    private function revenueByCurrency($conversations): array
+    {
+        return collect($conversations)
+            ->groupBy(fn ($c) => $c->brand->region_id)
+            ->map(fn ($group) => $group->first()->brand->region->money((int) $group->sum('won_amount')))
+            ->values()->all();
+    }
+}

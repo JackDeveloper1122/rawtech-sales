@@ -1,0 +1,48 @@
+name: Backend tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/backend-tests.yml']
+  pull_request:
+    paths: ['backend/**']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, mbstring, intl
+          tools: composer:v2
+          coverage: none
+      - uses: actions/cache@v4
+        with:
+          path: backend/vendor
+          key: vendor-${{ hashFiles('backend/composer.lock') }}
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: cp .env.example .env && php artisan key:generate
+      - name: Run tests
+        run: php artisan test --log-junit junit.xml || touch failed
+      - name: Report failures
+        if: always()
+        run: |
+          php -r '
+            if (!file_exists("junit.xml")) { echo "::error::Tests did not run\n"; exit(1); }
+            $x = simplexml_load_file("junit.xml");
+            $n = 0;
+            foreach ($x->xpath("//testcase[failure or error]") as $t) {
+              $msg = trim((string)($t->failure ?? $t->error));
+              $msg = substr(preg_replace("/\s+/", " ", $msg), 0, 900);
+              echo "::error title=".$t["class"]."::".$t["name"].": ".$msg."\n";
+              if (++$n >= 10) break;
+            }
+            $s = $x->testsuite;
+            echo "::notice::tests=".$s["tests"]." failures=".$s["failures"]." errors=".$s["errors"]."\n";
+          '
+          [ ! -f failed ]

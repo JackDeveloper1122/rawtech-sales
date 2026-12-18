@@ -1,8 +1,44 @@
 <?php
 
-use Illuminate\Http\Request;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BrandController;
+use App\Http\Controllers\Api\ConversationController;
+use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\SettingsController;
+use App\Http\Controllers\Api\VisitorController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::put('/me/presence', [AuthController::class, 'presence']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/home', [DashboardController::class, 'home']);
+    Route::get('/monitor', [DashboardController::class, 'monitor']);
+
+    Route::get('/visitors', [VisitorController::class, 'index']);
+    Route::patch('/visitors/{publicId}', [VisitorController::class, 'update']);
+
+    Route::get('/history', [ConversationController::class, 'history']);
+    Route::get('/conversations/{conversation}', [ConversationController::class, 'show']);
+    Route::post('/conversations/{conversation}/take-over', [ConversationController::class, 'takeOver']);
+    Route::post('/conversations/{conversation}/hand-back', [ConversationController::class, 'handBack']);
+    Route::post('/conversations/{conversation}/reply', [ConversationController::class, 'reply']);
+    Route::post('/conversations/{conversation}/note', [ConversationController::class, 'note']);
+    Route::post('/conversations/{conversation}/approve', [ConversationController::class, 'approve']);
+    Route::post('/conversations/{conversation}/decline', [ConversationController::class, 'decline']);
+    Route::post('/conversations/{conversation}/close', [ConversationController::class, 'close']);
+
+    Route::get('/brands', [BrandController::class, 'index']);
+    Route::post('/brands', [BrandController::class, 'store']);
+    Route::get('/brands/{brand}', [BrandController::class, 'show']);
+    Route::put('/brands/{brand}', [BrandController::class, 'update']);
+    Route::post('/brands/{brand}/quote', [BrandController::class, 'quote']);
+
+    Route::get('/settings', [SettingsController::class, 'index']);
+    Route::put('/settings/pricing-rules/{rule}', [SettingsController::class, 'updatePricingRule']);
+    Route::post('/settings/reps', [SettingsController::class, 'storeRep']);
+    Route::post('/settings/shortcuts', [SettingsController::class, 'saveShortcut']);
+});

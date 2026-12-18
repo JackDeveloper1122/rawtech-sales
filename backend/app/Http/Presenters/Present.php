@@ -1,0 +1,149 @@
+<?php
+
+namespace App\Http\Presenters;
+
+use App\Models\Brand;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\User;
+use App\Models\Visitor;
+use App\Services\AgentResolver;
+
+/** Turns models into the JSON shapes the dashboard uses. */
+class Present
+{
+    public static function brand(Brand $b, bool $full = false): array
+    {
+        $b->loadMissing('category', 'region');
+        $persona = $b->persona();
+
+        $data = [
+            'id' => $b->id,
+            'key' => $b->public_key,
+            'name' => $b->name,
+            'url' => $b->url,
+            'category' => $b->category->slug,
+            'region' => $b->region->code,
+            'agent' => $persona?->label(),
+            'status' => $b->status,
+            'synced_at' => $b->synced_at?->toIso8601String(),
+            'plans_count' => $b->plans_count ?? $b->plans()->count(),
+            'chats_today' => $b->chats_today ?? $b->conversations()->whereDate('created_at', today())->count(),
+        ];
+
+        if ($full) {
+            $b->loadMissing('plans', 'addOns');
+            $data['profile'] = $b->profile ?? (object) [];
+            $data['currency'] = $b->region->currency;
+            $data['plans'] = $b->plans->map(fn ($p) => [
+                'id' => $p->id, 'name' => $p->name, 'price' => $p->price,
+                'price_text' => $b->region->money($p->price), 'features' => $p->features ?? [],
+            ]);
+            $data['add_ons'] = $b->addOns->map(fn ($a) => [
+                'id' => $a->id, 'name' => $a->name, 'price' => $a->price,
+                'price_text' => $b->region->money($a->price), 'unit' => $a->unit,
+            ]);
+            $data['snippet'] = sprintf(
+                '<script src="%s/widget.js" data-brand="%s" async></script>',
+                rtrim(config('app.widget_url'), '/'),
+                $b->public_key,
+            );
+        }
+
+        return $data;
+    }
+
+    public static function visitor(Visitor $v): array
+    {
+        $v->loadMissing('brand.region');
+        $open = $v->conversations()->where('status', 'open')->with('persona', 'rep')->latest()->first();
+
+        return [
+            'id' => $v->public_id,
+            'name' => $v->displayName(),
+            'email' => $v->email,
+            'phone' => $v->phone,
+            'notes' => $v->notes,
+            'tags' => $v->tags ?? [],
+            'color' => $v->color,
+            'brand_id' => $v->brand_id,
+            'brand' => $v->brand->name,
+            'region' => $v->brand->region->code,
+            'lead_score' => $v->lead_score,
+            'lead_label' => $v->leadLabel(),
+            'lead' => $v->lead ?? (object) [],
+            'path' => $v->path ?? [],
+            'visits' => $v->visits,
+            'time_on_site' => $v->time_on_site,
+            'last_seen_at' => $v->last_seen_at?->toIso8601String(),
+            'state' => $open ? 'chatting' : 'browsing',
+            'served_by' => $open?->servedBy(),
+            'conversation_id' => $open?->id,
+        ];
+    }
+
+    public static function message(Message $m, Conversation $c): array
+    {
+        $name = match ($m->author) {
+            'visitor' => $c->visitor->displayName(),
+            'agent' => $c->persona->label(),
+            'human' => $m->user?->displayName() ?? 'Rep',
+            'note' => ($m->user?->displayName() ?? 'Rep').' · internal note',
+        };
+
+        return [
+            'id' => $m->id,
+            'author' => $m->author,
+            'name' => $name,
+            'text' => $m->body,
+            'sent_at' => $m->sent_at->toIso8601String(),
+            'time' => $m->sent_at->copy()->setTimezone(AgentResolver::SHIFT_TZ)->format('g:i A'),
+        ];
+    }
+
+    public static function conversation(Conversation $c): array
+    {
+        $c->loadMissing('visitor', 'brand.region', 'persona', 'rep', 'messages.user');
+
+        $past = Conversation::where('visitor_id', $c->visitor_id)
+            ->where('id', '!=', $c->id)->latest()->get()
+            ->map(fn (Conversation $p) => [
+                'id' => $p->id,
+                'status' => $p->status,
+                'date' => $p->created_at->toDateString(),
+                'won_amount' => $p->won_amount ? $c->brand->region->money($p->won_amount) : null,
+            ]);
+
+        return [
+            'id' => $c->id,
+            'visitor' => self::visitor($c->visitor),
+            'brand' => self::brand($c->brand),
+            'owner' => $c->owner,
+            'status' => $c->status,
+            'ai_agent' => $c->persona->name,
+            'rep' => $c->rep?->displayName(),
+            'approval' => $c->pending_approval,
+            'won_amount' => $c->won_amount ? $c->brand->region->money($c->won_amount) : null,
+            'messages' => $c->messages->map(fn ($m) => self::message($m, $c))->values(),
+            'past_chats' => $past,
+        ];
+    }
+
+    public static function rep(User $u): array
+    {
+        $u->loadMissing('category', 'region');
+
+        return [
+            'id' => $u->id,
+            'name' => $u->displayName(),
+            'email' => $u->email,
+            'role' => $u->role,
+            'category' => $u->category?->slug,
+            'region' => $u->region?->code,
+            'shift_start' => $u->shift_start ? substr($u->shift_start, 0, 5) : null,
+            'shift_end' => $u->shift_end ? substr($u->shift_end, 0, 5) : null,
+            'status' => $u->status,
+            'presence' => $u->presence,
+        ];
+    }
+}
