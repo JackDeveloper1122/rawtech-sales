@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { brandById, shortcuts, visitors } from '../data/mock';
 import type { MessageAuthor } from '../data/types';
 import { repName, useChats } from '../state/chats';
+import { EDGES, useDragResize } from './useDragResize';
 
 const nameClass: Record<MessageAuthor, string> = {
   visitor: 'name-visitor', agent: 'name-agent', human: 'name-human', note: 'name-note',
@@ -16,6 +17,7 @@ export default function ChatWindow() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tab, setTab] = useState<'current' | 'past'>('current');
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const win = useDragResize();
 
   const convo = activeId ? conversations[activeId] : undefined;
   const visitor = visitors.find((v) => v.id === activeId);
@@ -69,8 +71,16 @@ export default function ChatWindow() {
   ];
 
   return (
-    <section className="chat-window" aria-label={`Chat with ${visitor.name}`}>
-      <div className="chat-window__bar">
+    <section
+      ref={win.ref}
+      className={`chat-window${win.sized ? ' chat-window--sized' : ''}${win.active ? ' chat-window--moving' : ''}`}
+      style={win.style}
+      aria-label={`Chat with ${visitor.name}`}
+    >
+      {EDGES.map((edge) => (
+        <div key={edge} className={`resize resize--${edge}`} onPointerDown={win.onEdgePointerDown(edge)} aria-hidden="true" />
+      ))}
+      <div className="chat-window__bar" onPointerDown={win.onBarPointerDown} onDoubleClick={win.reset} title="Drag to move · double-click to reset">
         <span className="dock__swatch" style={{ background: visitor.color }} />
         <span className="chat-window__title">{visitor.name}</span>
         <span className="chat-window__sub">{brand?.region} · {brand?.name}</span>

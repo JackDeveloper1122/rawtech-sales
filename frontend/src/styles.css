@@ -223,3 +223,30 @@ button { cursor: pointer; }
   .dock { left: 70px; }
 }
 .side-stats span { display: block; }
+
+/* Chat window: drag and resize */
+.chat-window__bar { cursor: move; user-select: none; touch-action: none; }
+.chat-window__bar button, .chat-window__bar [role="menu"] { cursor: pointer; }
+.chat-window { overflow: visible; }
+.chat-window__bar { border-radius: 7px 7px 0 0; }
+.chat-window__body { border-radius: 0 0 7px 7px; }
+.chat-window--sized .chat-window__body { flex: 1 1 auto; min-height: 0; }
+.chat-window--sized .chat-main { min-height: 0; }
+.chat-window--sized .transcript { flex: 1 1 auto; height: auto; min-height: 140px; }
+.chat-window--moving { user-select: none; box-shadow: 0 24px 60px rgba(16, 24, 40, 0.28), 0 2px 6px rgba(16, 24, 40, 0.1); }
+.chat-window--moving iframe, .chat-window--moving textarea { pointer-events: none; }
+.resize { position: absolute; z-index: 6; touch-action: none; }
+.resize--n, .resize--s { left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.resize--e, .resize--w { top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.resize--n { top: -4px; } .resize--s { bottom: -4px; }
+.resize--e { right: -4px; } .resize--w { left: -4px; }
+.resize--ne, .resize--nw, .resize--se, .resize--sw { width: 14px; height: 14px; }
+.resize--ne { top: -5px; right: -5px; cursor: nesw-resize; }
+.resize--sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.resize--nw { top: -5px; left: -5px; cursor: nwse-resize; }
+.resize--se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.resize--se::after { content: ''; position: absolute; right: 8px; bottom: 8px; width: 8px; height: 8px; border-right: 2px solid #A9B2BC; border-bottom: 2px solid #A9B2BC; border-radius: 0 0 3px 0; }
+@media (max-width: 900px) {
+  .resize { display: none; }
+  .chat-window__bar { cursor: default; }
+}
