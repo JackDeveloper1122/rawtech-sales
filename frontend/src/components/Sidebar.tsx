@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import logoMark from '../assets/logo-mark.svg';
 import { Link, NavLink } from 'react-router-dom';
 import { team } from '../data/mock';
 import { useChats } from '../state/chats';
@@ -21,7 +22,10 @@ export default function Sidebar() {
 
   return (
     <nav aria-label="Main" className="sidebar">
-      <div className="sidebar__logo"><div className="logo-mark">R</div></div>
+      <Link to="/" className="sidebar__logo" aria-label="Rawtech Sales home">
+        <img src={logoMark} alt="" className="logo-mark" />
+        <span className="wordmark label">Rawtech <span>Sales</span></span>
+      </Link>
       <div className="sidebar__status">
         <label htmlFor="status" className="sr-only">Your status</label>
         <select id="status" className="status-select" defaultValue="online">
