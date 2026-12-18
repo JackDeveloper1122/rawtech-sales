@@ -73,7 +73,7 @@ button { cursor: pointer; }
 .nav-link { position: relative; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 22px; color: var(--nav-muted); text-decoration: none; font-size: 13.5px; font-weight: 500; transition: background .12s, color .12s; }
 .nav-link:hover { color: #fff; background: #12324F; text-decoration: none; }
 .nav-link.active { color: #fff; background: var(--nav-active); font-weight: 600; }
-.nav-link.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: #4C9AFF; }
+.nav-link.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: #34D17A; }
 .nav-link svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .team-head { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 22px; font-size: 13.5px; font-weight: 500; background: var(--nav-sub); border: 0; color: var(--nav-text); text-align: left; }
 .team-head svg { width: 16px; height: 16px; }
