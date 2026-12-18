@@ -48,3 +48,30 @@ To redeploy without a code change: GitHub → Actions → "Deploy frontend to St
 3. Every push to `main` redeploys automatically
 
 Optional custom test domain: Vercel project → **Settings → Domains** → add e.g. `chat-test.yourdomain.com`, then add the CNAME record Vercel shows in Namecheap DNS.
+
+## Backend (Laravel 13) — `backend/`
+
+API for the dashboard. Every push runs the tests on GitHub (**Backend tests** workflow).
+
+| Area | Endpoints (all under `/api`, Bearer token) |
+|---|---|
+| Auth | `POST /login`, `GET /me`, `PUT /me/presence`, `POST /logout` |
+| Dashboard | `GET /home`, `GET /monitor?range=today|7d|30d` |
+| Visitors | `GET /visitors?q=`, `PATCH /visitors/{id}` |
+| Chats | `GET /conversations/{id}`, `POST …/take-over`, `…/hand-back`, `…/reply`, `…/note`, `…/approve`, `…/decline`, `…/close` |
+| History | `GET /history?q=&status=&brand_id=&served=` |
+| Brands | `GET/POST /brands`, `GET/PUT /brands/{id}`, `POST /brands/{id}/quote` |
+| Settings | `GET /settings`, `PUT /settings/pricing-rules/{id}`, `POST /settings/reps`, `POST /settings/shortcuts` |
+
+Money is stored in minor units (pence/cents). Rep shifts are in Karachi time; overnight shifts work.
+
+Local setup:
+
+```bash
+cd backend
+composer install
+cp .env.example .env && php artisan key:generate
+# set DB_* and ADMIN_NAME / ADMIN_EMAIL / ADMIN_PASSWORD in .env
+php artisan migrate --seed
+php artisan serve
+```
