@@ -39,6 +39,17 @@ jobs:
           key='${{ secrets.SSH_KEY }}'
           [ -n "$key" ] || { echo "::error::Repo secret SSH_KEY is missing."; exit 1; }
           mkdir -p ~/.ssh && printf '%s\n' "$key" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          # Reuse one SSH connection for every step (StackCP drops bursts of new logins).
+          cat > ~/.ssh/config <<'CFG'
+          Host *.stackcp.com
+            IdentityFile ~/.ssh/deploy
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%r@%h
+            ControlPersist 15m
+            ServerAliveInterval 20
+            ConnectionAttempts 3
+          CFG
+          sed -i 's/^          //' ~/.ssh/config
 
       - name: Find login and check the server
         id: host
