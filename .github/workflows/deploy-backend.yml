@@ -119,6 +119,12 @@ jobs:
           done
           echo "::notice::Health check /up -> $code"
           [ "$code" = 200 ] || echo "::warning::API not answering yet (the host can take a few minutes after a deploy)."
+          cors=$(curl -s -m 20 -X OPTIONS -D - -o /dev/null https://rt-sales-api.websitedemolink.xyz/api/login \
+            -H 'Origin: https://rt-sales.websitedemolink.xyz' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' \
+            | grep -i '^access-control-allow-origin' | tr -d '\r')
+          echo "::notice::CORS for dashboard -> ${cors:-missing}"
+          me=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Accept: application/json' https://rt-sales-api.websitedemolink.xyz/api/me)
+          echo "::notice::GET /api/me without token -> $me (401 expected)"
 
       - name: Diagnose on failure
         if: failure()
