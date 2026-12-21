@@ -59,6 +59,7 @@ class DashboardController extends Controller
     {
         $range = $request->query('range', 'today');
         $since = match ($range) {
+            'now' => Carbon::now()->subMinutes(30),
             '7d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(7),
             '30d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(30),
             default => Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay(),
@@ -71,13 +72,24 @@ class DashboardController extends Controller
             return [
                 'brand' => $b->name,
                 'region' => $b->region->code,
+                'category' => $b->category->slug,
+                'agent' => $b->persona()?->label(),
                 'chats' => (clone $q)->count(),
                 'won' => $won->count(),
                 'revenue' => $b->region->money((int) $won->sum('won_amount')),
             ];
         });
 
-        return response()->json(['range' => $range, 'team' => $this->team($since), 'brands' => $brands]);
+        $chats = Conversation::where('created_at', '>=', $since);
+        $stats = [
+            'chats' => (clone $chats)->count(),
+            'open' => (clone $chats)->where('status', 'open')->count(),
+            'taken_over' => (clone $chats)->whereHas('messages', fn ($q) => $q->where('author', 'human'))->count(),
+            'won' => (clone $chats)->where('status', 'won')->count(),
+            'unanswered' => (clone $chats)->whereDoesntHave('messages', fn ($q) => $q->whereIn('author', ['agent', 'human']))->count(),
+        ];
+
+        return response()->json(['range' => $range, 'stats' => $stats, 'team' => $this->team($since), 'brands' => $brands]);
     }
 
     private function team(Carbon $since): array
@@ -88,8 +100,11 @@ class DashboardController extends Controller
                 && AgentResolver::onShift($u->shift_start, $u->shift_end, Carbon::now());
 
             return [
+                'id' => 'rep-'.$u->id,
                 'name' => $u->displayName(),
                 'kind' => 'rep',
+                'presence' => $onShift ? $u->presence : 'offline',
+                'shift' => $u->shift_start ? substr($u->shift_start, 0, 5).'–'.substr($u->shift_end, 0, 5) : null,
                 'status' => ! $onShift ? 'Off shift' : ucfirst($u->presence),
                 'active_chats' => $convs->where('status', 'open')->where('owner', 'human')->count(),
                 'won' => $convs->where('status', 'won')->count(),
@@ -102,8 +117,10 @@ class DashboardController extends Controller
             $convs = Conversation::where('agent_persona_id', $p->id)->where('created_at', '>=', $since)->with('brand.region')->get();
 
             return [
+                'id' => 'ai-'.$p->id,
                 'name' => $p->label(),
                 'kind' => 'agent',
+                'presence' => 'online',
                 'status' => 'Online',
                 'active_chats' => $convs->where('status', 'open')->where('owner', 'agent')->count(),
                 'won' => $convs->where('status', 'won')->count(),

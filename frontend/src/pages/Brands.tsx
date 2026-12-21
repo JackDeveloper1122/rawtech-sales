@@ -1,94 +1,44 @@
-import { useEffect, useRef, useState } from 'react';
-import { agentNames, brands, planPricesByRegion } from '../data/mock';
-import type { Category, Region } from '../data/types';
-import { PageHeader, Section } from '../components/ui';
+import { useState, type FormEvent } from 'react';
+import { ApiError, api } from '../api/client';
+import { useApi } from '../api/useApi';
+import type { ApiBrand, Category, Region } from '../api/types';
+import { ago, categoryLabel } from '../lib/format';
+import { useAuth } from '../state/auth';
+import { useLive } from '../state/live';
+import { ErrorBar, PageHeader, Section, TableNote } from '../components/ui';
 
-const WIDGET_URL = 'https://chat.rawtech.io/widget.js';
-const steps = ['Reading home, about and services pages', 'Finding plans and prices', 'Collecting FAQs and policies', 'Picking up tone of voice'];
+const statusLabel: Record<ApiBrand['status'], string> = { draft: 'Draft', live: 'Live', prices_changed: 'Prices changed', paused: 'Paused' };
+const symbol: Record<Region, string> = { US: '$', UK: '£', AU: 'A$' };
+
+interface PlanRow { name: string; price: string }
 
 export default function Brands() {
-  const [url, setUrl] = useState('https://northshore-ebooks.com');
-  const [phase, setPhase] = useState<'idle' | 'scanning' | 'draft'>('idle');
-  const [step, setStep] = useState(0);
-  const [category, setCategory] = useState<Category>('ebook');
-  const [region, setRegion] = useState<Region>('US');
-  const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearInterval(timer.current), []);
-
-  const scan = () => {
-    if (!url.trim()) return;
-    window.clearInterval(timer.current);
-    setPhase('scanning');
-    setStep(0);
-    setSaved(false);
-    setCopied(false);
-    timer.current = window.setInterval(() => {
-      setStep((s) => {
-        if (s + 1 >= steps.length) {
-          window.clearInterval(timer.current);
-          setPhase('draft');
-        }
-        return s + 1;
-      });
-    }, 600);
-  };
-
-  const slug = `northshore-${category === 'ebook' ? 'ebook' : 'web'}-${region.toLowerCase()}`;
-  const snippet = `<script src="${WIDGET_URL}" data-brand="${slug}"></script>`;
-  const prices = planPricesByRegion[region];
+  const { user } = useAuth();
+  const { settings } = useLive();
+  const list = useApi<ApiBrand[]>('/brands');
+  const [selected, setSelected] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const isAdmin = user?.role === 'admin';
 
   return (
     <>
       <PageHeader title="Brands" />
       <div className="toolbar">
-        <label htmlFor="burl" className="sr-only">Brand website</label>
-        <input id="burl" className="field" style={{ width: 320 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://brand-website.com" />
-        <button type="button" className="btn btn--dark" onClick={scan}>Add brand</button>
-        <span className="muted">We read the site and fill in the details for you</span>
-        <span className="push muted">Total: {brands.length}</span>
+        {isAdmin && <button type="button" className="btn btn--dark" onClick={() => { setAdding(true); setSelected(null); }}>Add brand</button>}
+        <span className="muted">{isAdmin ? 'Add a brand, then paste its chat snippet on the site.' : 'Only admins can add or change brands.'}</span>
+        <span className="push muted">Total: {list.data?.length ?? '–'}</span>
       </div>
+      <ErrorBar message={list.error} />
 
-      {phase === 'scanning' && (
-        <div className="scan-steps" aria-live="polite">
-          {steps.map((s, i) => (
-            <span key={s} className={i < step ? '' : i === step ? '' : 'faint'}>{i < step ? '✓' : i === step ? '…' : '·'} {s}</span>
-          ))}
-        </div>
+      {adding && (
+        <AddBrand
+          agentNames={settings?.agents}
+          onCancel={() => setAdding(false)}
+          onSaved={(b) => { setAdding(false); setSelected(b.id); void list.reload(); }}
+        />
       )}
 
-      {phase === 'draft' && (
-        <section className="draft" aria-label="Draft brand profile">
-          <div className="draft__form">
-            <label htmlFor="bn">Brand name</label><input id="bn" className="field" defaultValue="Northshore Ebooks" />
-            <label htmlFor="bc">Category</label>
-            <select id="bc" className="field" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
-              <option value="ebook">E-book</option><option value="website">Website</option>
-            </select>
-            <label htmlFor="br">Region</label>
-            <select id="br" className="field" value={region} onChange={(e) => setRegion(e.target.value as Region)}>
-              <option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option>
-            </select>
-            <span>Agent shown as</span><b>{agentNames[category][region]} (AI)</b>
-            <span>Plans found</span><span>Starter {prices[0]} · Pro {prices[1]} · Premium {prices[2]}</span>
-            <span>Policies found</span><span>2 revisions · refund before writing starts · 12–18 day delivery</span>
-            <span />
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button type="button" className="btn btn--dark" onClick={() => setSaved(true)}>Save brand</button>
-              <button type="button" className="btn">Upload extra docs</button>
-              {saved && <span className="tone-won">Saved</span>}
-            </div>
-          </div>
-          <div className="draft__snippet">
-            <b>Chat snippet for this site</b>
-            <code className="code">{snippet}</code>
-            <div><button type="button" className="btn" onClick={() => { navigator.clipboard?.writeText(snippet).catch(() => undefined); setCopied(true); }}>{copied ? 'Copied' : 'Copy snippet'}</button></div>
-            <span className="muted">Paste it before &lt;/body&gt; on every page of the site.</span>
-          </div>
-        </section>
-      )}
+      {selected && <BrandDetail id={selected} onClose={() => setSelected(null)} />}
 
       <Section title="All brands">
         <div className="table-wrap">
@@ -104,16 +54,18 @@ export default function Brands() {
               <th scope="col" style={{ width: '10%' }}>Status</th>
             </tr></thead>
             <tbody>
-              {brands.map((b) => (
-                <tr key={b.id}>
-                  <th scope="row"><a href="#">{b.name}</a></th>
-                  <td>{b.category === 'ebook' ? 'E-book' : 'Website'}</td>
+              {list.loading && !list.data && <TableNote cols={8}>Loading…</TableNote>}
+              {list.data?.length === 0 && <TableNote cols={8}>No brands yet.</TableNote>}
+              {list.data?.map((b) => (
+                <tr key={b.id} className={selected === b.id ? 'row--selected' : ''}>
+                  <th scope="row"><button type="button" className="btn btn--link" onClick={() => { setSelected(b.id); setAdding(false); }}>{b.name}</button></th>
+                  <td>{categoryLabel(b.category)}</td>
                   <td>{b.region}</td>
-                  <td>{b.agentName} (AI)</td>
-                  <td>{b.plans}</td>
-                  <td>{b.chatsToday}</td>
-                  <td>{b.lastSynced}</td>
-                  <td className={b.status === 'prices_changed' ? 'tone-warn' : ''}>{b.status === 'live' ? 'Live' : 'Prices changed'}</td>
+                  <td>{b.agent ?? '-'}</td>
+                  <td>{b.plans_count}</td>
+                  <td>{b.chats_today}</td>
+                  <td>{b.synced_at ? `${ago(b.synced_at)} ago` : 'Never'}</td>
+                  <td className={b.status === 'prices_changed' ? 'tone-warn' : b.status === 'live' ? 'tone-won' : ''}>{statusLabel[b.status]}</td>
                 </tr>
               ))}
             </tbody>
@@ -121,5 +73,124 @@ export default function Brands() {
         </div>
       </Section>
     </>
+  );
+}
+
+function AddBrand({ agentNames, onCancel, onSaved }: {
+  agentNames?: { category: Category; names: Partial<Record<Region, string>> }[];
+  onCancel: () => void;
+  onSaved: (b: ApiBrand) => void;
+}) {
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('https://');
+  const [category, setCategory] = useState<Category>('ebook');
+  const [region, setRegion] = useState<Region>('UK');
+  const [plans, setPlans] = useState<PlanRow[]>([{ name: 'Starter', price: '' }, { name: 'Pro', price: '' }]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const agent = agentNames?.find((a) => a.category === category)?.names[region];
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const brand = await api<ApiBrand>('/brands', {
+        body: {
+          name: name.trim(), url: url.trim(), category, region,
+          plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({ name: p.name.trim(), price: Math.round(parseFloat(p.price) * 100) })),
+        },
+      });
+      onSaved(brand);
+    } catch (err) {
+      const apiErr = err as ApiError;
+      setError(Object.values(apiErr.errors ?? {})[0]?.[0] ?? apiErr.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="draft" onSubmit={submit} aria-label="Add brand">
+      <div className="draft__form">
+        <label htmlFor="bn">Brand name</label>
+        <input id="bn" className="field" value={name} onChange={(e) => setName(e.target.value)} required />
+        <label htmlFor="bu">Website</label>
+        <input id="bu" className="field" type="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
+        <label htmlFor="bc">Category</label>
+        <select id="bc" className="field" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+          <option value="ebook">E-book</option><option value="website">Website</option>
+        </select>
+        <label htmlFor="br">Region</label>
+        <select id="br" className="field" value={region} onChange={(e) => setRegion(e.target.value as Region)}>
+          <option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option>
+        </select>
+        <span>Agent shown as</span><b>{agent ? `${agent} (AI)` : '-'}</b>
+        <span>Plans</span>
+        <div className="plan-rows">
+          {plans.map((p, i) => (
+            <div key={i} className="plan-row">
+              <input className="field" aria-label={`Plan ${i + 1} name`} value={p.name} onChange={(e) => setPlans((ps) => ps.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <span className="muted">{symbol[region]}</span>
+              <input className="field" aria-label={`Plan ${i + 1} price`} inputMode="decimal" style={{ width: 100 }} value={p.price} onChange={(e) => setPlans((ps) => ps.map((x, j) => (j === i ? { ...x, price: e.target.value.replace(/[^0-9.]/g, '') } : x)))} />
+              <button type="button" className="btn btn--link" aria-label={`Remove plan ${i + 1}`} onClick={() => setPlans((ps) => ps.filter((_, j) => j !== i))}>Remove</button>
+            </div>
+          ))}
+          <button type="button" className="btn btn--link" onClick={() => setPlans((ps) => [...ps, { name: '', price: '' }])}>+ Add plan</button>
+        </div>
+        <span />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button type="submit" className="btn btn--dark" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save brand'}</button>
+          <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+          {error && <span className="tone-lost" role="alert">{error}</span>}
+        </div>
+      </div>
+      <div className="draft__snippet">
+        <b>What happens next</b>
+        <span className="muted">You get a chat snippet for this site. Paste it before &lt;/body&gt; on every page.</span>
+        <span className="muted">Reading the site automatically (plans, FAQs, tone) comes with the AI brain.</span>
+      </div>
+    </form>
+  );
+}
+
+function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
+  const { data, error } = useApi<ApiBrand>(`/brands/${id}`);
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <section className="draft" aria-label="Brand details">
+      <div className="draft__form">
+        {error && <span className="tone-lost">{error}</span>}
+        {!data && !error && <span className="muted">Loading…</span>}
+        {data && (
+          <>
+            <span>Brand</span><b>{data.name}</b>
+            <span>Website</span><a href={data.url} target="_blank" rel="noreferrer">{data.url}</a>
+            <span>Category · Region</span><span>{categoryLabel(data.category)} · {data.region}</span>
+            <span>Agent</span><span>{data.agent ?? '-'}</span>
+            <span>Plans</span>
+            <span>{data.plans?.length ? data.plans.map((p) => `${p.name} ${p.price_text}`).join(' · ') : 'None yet'}</span>
+            <span>Add-ons</span>
+            <span>{data.add_ons?.length ? data.add_ons.map((a) => `${a.name} ${a.price_text}${a.unit === 'per_page' ? ' each' : ''}`).join(' · ') : 'None'}</span>
+            <span />
+            <div><button type="button" className="btn" onClick={onClose}>Close</button></div>
+          </>
+        )}
+      </div>
+      {data?.snippet && (
+        <div className="draft__snippet">
+          <b>Chat snippet for this site</b>
+          <code className="code">{data.snippet}</code>
+          <div>
+            <button type="button" className="btn" onClick={() => { navigator.clipboard?.writeText(data.snippet!).then(() => setCopied(true)).catch(() => undefined); }}>
+              {copied ? 'Copied' : 'Copy snippet'}
+            </button>
+          </div>
+          <span className="muted">Paste it before &lt;/body&gt; on every page of the site.</span>
+        </div>
+      )}
+    </section>
   );
 }

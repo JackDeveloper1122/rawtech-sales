@@ -1,32 +1,26 @@
-import { brandById, team, visitors } from '../data/mock';
+import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
-import { PageHeader, PresenceDot, Section, Stats } from '../components/ui';
+import { useLive } from '../state/live';
+import { PageHeader, PresenceDot, Section, Stats, TableNote } from '../components/ui';
 
 export default function Home() {
-  const { conversations, openChat } = useChats();
-
-  const attention = [
-    ...Object.values(conversations)
-      .filter((c) => c.approval)
-      .map((c) => ({ visitorId: c.visitorId, why: `Price approval: ${c.approval!.total} custom package`, waiting: '2 mins' })),
-    { visitorId: 'v-4817', why: 'Hot lead (90), ready to pay', waiting: '1 min' },
-    { visitorId: 'v-4819', why: 'Wants a sample before buying', waiting: '3 mins' },
-  ];
+  const { openChat } = useChats();
+  const { home } = useLive();
+  const s = home?.stats;
 
   return (
     <>
       <PageHeader title="Home" />
-      <div className="toolbar"><span className="muted">Today, so far</span><span className="push muted">Updated just now</span></div>
+      <div className="toolbar"><span className="muted">Today, so far (Karachi time)</span><span className="push muted">{home ? 'Live' : 'Loading…'}</span></div>
       <Stats items={[
-        { value: '68', label: 'Chats' },
-        { value: '51', label: 'Handled by AI' },
-        { value: '17', label: 'Taken over by reps' },
-        { value: '14', label: 'Won' },
-        { value: '$4,920', label: 'Revenue' },
-        { value: '4 sec', label: 'First reply' },
+        { value: s?.chats ?? '–', label: 'Chats' },
+        { value: s?.handled_by_ai ?? '–', label: 'Handled by AI' },
+        { value: s?.taken_over ?? '–', label: 'Taken over by reps' },
+        { value: s?.won ?? '–', label: 'Won' },
+        { value: s ? (s.revenue.length ? s.revenue.join(' · ') : '0') : '–', label: 'Revenue' },
       ]} />
 
-      <Section title="Needs your attention" right={`${attention.length} items`}>
+      <Section title="Needs your attention" right={home ? `${home.attention.length} items` : ''}>
         <div className="table-wrap">
           <table className="table" style={{ minWidth: 760 }}>
             <thead><tr>
@@ -37,24 +31,23 @@ export default function Home() {
               <th scope="col" style={{ width: '14%' }}>Waiting</th>
             </tr></thead>
             <tbody>
-              {attention.map((a) => {
-                const v = visitors.find((x) => x.id === a.visitorId)!;
-                return (
-                  <tr key={a.visitorId + a.why}>
-                    <th scope="row"><button type="button" className="btn btn--link" onClick={() => openChat(v.id)}>{v.name}</button></th>
-                    <td>{a.why}</td>
-                    <td>{brandById(v.brandId)?.name}</td>
-                    <td>{v.servedBy}</td>
-                    <td>{a.waiting}</td>
-                  </tr>
-                );
-              })}
+              {!home && <TableNote cols={5}>Loading…</TableNote>}
+              {home?.attention.length === 0 && <TableNote cols={5}>Nothing needs you right now.</TableNote>}
+              {home?.attention.map((a) => (
+                <tr key={a.conversation_id}>
+                  <th scope="row"><button type="button" className="btn btn--link" onClick={() => openChat(a.conversation_id)}>{a.visitor}</button></th>
+                  <td>{a.why}</td>
+                  <td>{a.brand}</td>
+                  <td>{a.served_by}</td>
+                  <td>{ago(a.waiting_since)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </Section>
 
-      <Section title="Team right now" right={`${team.filter((m) => m.presence === 'online').length} online`}>
+      <Section title="Team right now" right={home ? `${home.team.filter((m) => m.presence === 'online').length} online` : ''}>
         <div className="table-wrap">
           <table className="table" style={{ minWidth: 760 }}>
             <thead><tr>
@@ -66,14 +59,15 @@ export default function Home() {
               <th scope="col" style={{ width: '14%' }}>Covers</th>
             </tr></thead>
             <tbody>
-              {team.slice(0, 7).map((m) => (
+              {!home && <TableNote cols={6}>Loading…</TableNote>}
+              {home?.team.map((m) => (
                 <tr key={m.id}>
-                  <th scope="row"><PresenceDot kind={m.kind} presence={m.presence} />{m.name}{m.kind === 'ai' ? ' (AI)' : ''}</th>
-                  <td>{m.presence === 'online' ? 'Online' : 'Off shift'}</td>
-                  <td>{m.activeChats}</td>
-                  <td>{m.wonToday}</td>
-                  <td>{m.revenueToday}</td>
-                  <td>{m.region} {m.category === 'ebook' ? 'e-book' : 'website'}</td>
+                  <th scope="row"><PresenceDot kind={m.kind} presence={m.presence} />{m.name}</th>
+                  <td>{m.status}</td>
+                  <td>{m.active_chats}</td>
+                  <td>{m.won}</td>
+                  <td>{m.revenue.length ? m.revenue.join(' · ') : '-'}</td>
+                  <td>{m.covers.replace('E-book', 'e-book').replace('Website', 'website') || '-'}</td>
                 </tr>
               ))}
             </tbody>

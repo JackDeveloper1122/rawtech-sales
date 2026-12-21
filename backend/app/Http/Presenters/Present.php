@@ -73,6 +73,7 @@ class Present
             'lead_label' => $v->leadLabel(),
             'lead' => $v->lead ?? (object) [],
             'path' => $v->path ?? [],
+            'viewing' => collect($v->path ?? [])->last(),
             'visits' => $v->visits,
             'time_on_site' => $v->time_on_site,
             'last_seen_at' => $v->last_seen_at?->toIso8601String(),

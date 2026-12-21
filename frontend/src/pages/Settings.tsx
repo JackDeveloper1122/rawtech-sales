@@ -1,27 +1,38 @@
-import { useState } from 'react';
-import { agentNames, pricingRules, shortcuts, team } from '../data/mock';
-import { PageHeader, Section } from '../components/ui';
+import { useState, type FormEvent } from 'react';
+import { ApiError, api } from '../api/client';
+import type { Category, Region, SettingsData } from '../api/types';
+import { categoryLabel, shiftLabel } from '../lib/format';
+import { useAuth } from '../state/auth';
+import { useLive } from '../state/live';
+import { PageHeader, Section, TableNote } from '../components/ui';
 
 type Tab = 'agents' | 'shortcuts' | 'handover' | 'pricing' | 'widget';
 const tabs: { id: Tab; label: string }[] = [
   { id: 'agents', label: 'Agents & reps' },
   { id: 'shortcuts', label: 'Shortcuts' },
-  { id: 'handover', label: 'Handover rules' },
   { id: 'pricing', label: 'Pricing rules' },
+  { id: 'handover', label: 'Handover rules' },
   { id: 'widget', label: 'Chat widget' },
 ];
 
 const ruleLabels = [
-  ['score', 'Lead score reaches 85'],
-  ['deal', 'Deal is above the approval amount'],
-  ['human', 'Visitor asks for a person'],
-  ['upset', 'Visitor sounds upset'],
-  ['custom', 'Custom request with no set price'],
-] as const;
+  'Lead score reaches 85',
+  'Deal is above the approval amount',
+  'Visitor asks for a person',
+  'Visitor sounds upset',
+  'Custom request with no set price',
+];
+
+const errorText = (e: unknown) => {
+  const err = e as ApiError;
+  return Object.values(err.errors ?? {})[0]?.[0] ?? err.message;
+};
 
 export default function Settings() {
   const [tab, setTab] = useState<Tab>('agents');
-  const [rules, setRules] = useState<Record<string, boolean>>({ score: true, deal: true, human: true, upset: true, custom: true });
+  const { user } = useAuth();
+  const { settings, reloadSettings } = useLive();
+  const isAdmin = user?.role === 'admin';
 
   return (
     <>
@@ -33,112 +44,252 @@ export default function Settings() {
           ))}
         </div>
         <div className="settings__main">
-          {tab === 'agents' && (
-            <>
-              <Section title="AI agents" right="2 agents">
-                <div className="table-wrap">
-                  <table className="table" style={{ minWidth: 700 }}>
-                    <thead><tr>
-                      <th scope="col" style={{ width: '24%' }}>Agent</th>
-                      <th scope="col" style={{ width: '18%' }}>US name</th>
-                      <th scope="col" style={{ width: '18%' }}>UK name</th>
-                      <th scope="col" style={{ width: '18%' }}>AU name</th>
-                      <th scope="col" style={{ width: '22%' }}>Tone</th>
-                    </tr></thead>
-                    <tbody>
-                      <tr><th scope="row">E-book agent (female)</th><td>{agentNames.ebook.US}</td><td>{agentNames.ebook.UK}</td><td>{agentNames.ebook.AU}</td><td>Warm, casual</td></tr>
-                      <tr><th scope="row">Website agent (male)</th><td>{agentNames.website.US}</td><td>{agentNames.website.UK}</td><td>{agentNames.website.AU}</td><td>Friendly, direct</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-              </Section>
-              <Section title="Reps" right={<button type="button" className="btn">Add rep</button>}>
-                <div className="table-wrap">
-                  <table className="table" style={{ minWidth: 700 }}>
-                    <thead><tr>
-                      <th scope="col" style={{ width: '20%' }}>Rep</th>
-                      <th scope="col" style={{ width: '20%' }}>Category</th>
-                      <th scope="col" style={{ width: '14%' }}>Region</th>
-                      <th scope="col" style={{ width: '26%' }}>Shift (Karachi time)</th>
-                      <th scope="col" style={{ width: '20%' }}>Status</th>
-                    </tr></thead>
-                    <tbody>
-                      {team.filter((m) => m.kind === 'rep').map((m) => (
-                        <tr key={m.id}><th scope="row">{m.name}</th><td>{m.category === 'ebook' ? 'E-book' : 'Website'}</td><td>{m.region}</td><td>{m.shift}</td><td>Active</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Section>
-            </>
-          )}
-
-          {tab === 'shortcuts' && (
-            <Section title="Shortcuts" right={<button type="button" className="btn">Add shortcut</button>}>
-              <div className="table-wrap">
-                <table className="table" style={{ minWidth: 700 }}>
-                  <thead><tr>
-                    <th scope="col" style={{ width: '16%' }}>Shortcut</th>
-                    <th scope="col" style={{ width: '64%' }}>Message</th>
-                    <th scope="col" style={{ width: '20%' }}>Used</th>
-                  </tr></thead>
-                  <tbody>
-                    {shortcuts.map((s) => <tr key={s.key}><th scope="row">{s.key}</th><td>{s.text}</td><td>{s.used} times</td></tr>)}
-                  </tbody>
-                </table>
-              </div>
-            </Section>
-          )}
+          {!settings && <p className="muted" style={{ padding: 20 }}>Loading…</p>}
+          {settings && tab === 'agents' && <AgentsTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
+          {settings && tab === 'shortcuts' && <ShortcutsTab settings={settings} reload={reloadSettings} />}
+          {settings && tab === 'pricing' && <PricingTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
 
           {tab === 'handover' && (
             <section className="section" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <h2 style={{ margin: '0 0 6px', fontSize: 14 }}>Send the chat to a rep when</h2>
-              {ruleLabels.map(([id, label]) => (
-                <label key={id} className="check-row">
-                  <input type="checkbox" checked={rules[id]} onChange={() => setRules((r) => ({ ...r, [id]: !r[id] }))} style={{ width: 16, height: 16 }} />
+              {ruleLabels.map((label) => (
+                <label key={label} className="check-row">
+                  <input type="checkbox" checked disabled style={{ width: 16, height: 16 }} />
                   {label}
                 </label>
               ))}
-              <span className="muted" style={{ paddingBottom: 8 }}>The matching rep on shift gets the chat. If nobody is on shift, the agent keeps selling or books a callback.</span>
+              <span className="muted" style={{ paddingBottom: 8 }}>These switch on with the AI agent. The matching rep on shift gets the chat; if nobody is on shift, the agent keeps selling or books a callback.</span>
             </section>
           )}
 
-          {tab === 'pricing' && (
-            <Section title="Pricing rules" right={<button type="button" className="btn">Edit rules</button>}>
-              <div className="table-wrap">
-                <table className="table" style={{ minWidth: 700 }}>
-                  <thead><tr>
-                    <th scope="col" style={{ width: '16%' }}>Category</th>
-                    <th scope="col" style={{ width: '12%' }}>Region</th>
-                    <th scope="col" style={{ width: '18%' }}>Max discount</th>
-                    <th scope="col" style={{ width: '24%' }}>Needs approval above</th>
-                    <th scope="col" style={{ width: '30%' }}>Payment split</th>
-                  </tr></thead>
-                  <tbody>
-                    {pricingRules.map((r) => (
-                      <tr key={r.category + r.region}><th scope="row">{r.category}</th><td>{r.region}</td><td>{r.maxDiscount}</td><td>{r.approvalAbove}</td><td>{r.split}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Section>
-          )}
-
           {tab === 'widget' && (
-            <div className="form-grid">
-              <h2 style={{ gridColumn: '1 / -1', margin: 0, fontSize: 14 }}>Chat widget</h2>
-              <label htmlFor="w-greet">Greeting delay</label>
-              <select id="w-greet" className="field"><option>After 20 seconds on page</option><option>After 40 seconds</option><option>Only on pricing pages</option></select>
-              <label htmlFor="w-pos">Position</label>
-              <select id="w-pos" className="field"><option>Bottom right</option><option>Bottom left</option></select>
-              <label htmlFor="w-ai">AI disclosure</label>
-              <select id="w-ai" className="field"><option>Info icon in header</option></select>
-              <label htmlFor="w-typing">Human-paced replies</label>
-              <select id="w-typing" className="field"><option>On (3–5 sec wait, typing shown)</option><option>Off</option></select>
-            </div>
+            <section className="section">
+              <h2 style={{ margin: '0 0 8px', fontSize: 14 }}>Chat widget</h2>
+              <p className="muted" style={{ margin: 0 }}>Widget settings (greeting delay, position, AI info icon, human-paced replies) come with the chat widget in Phase 3.</p>
+            </section>
           )}
         </div>
       </div>
     </>
+  );
+}
+
+function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAdmin: boolean; reload: () => Promise<void> }) {
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: '', pseudo_name: '', email: '', password: '', category: 'ebook' as Category, region: 'UK' as Region, shift_start: '13:00', shift_end: '22:00' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/settings/reps', { body: form });
+      setAdding(false);
+      setForm((f) => ({ ...f, name: '', pseudo_name: '', email: '', password: '' }));
+      await reload();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Section title="AI agents" right={`${settings.agents.length} agents`}>
+        <div className="table-wrap">
+          <table className="table" style={{ minWidth: 700 }}>
+            <thead><tr>
+              <th scope="col" style={{ width: '24%' }}>Agent</th>
+              <th scope="col" style={{ width: '18%' }}>US name</th>
+              <th scope="col" style={{ width: '18%' }}>UK name</th>
+              <th scope="col" style={{ width: '18%' }}>AU name</th>
+              <th scope="col" style={{ width: '22%' }}>Tone</th>
+            </tr></thead>
+            <tbody>
+              {settings.agents.map((a) => (
+                <tr key={a.category}>
+                  <th scope="row">{a.label}</th>
+                  <td>{a.names.US ?? '-'}</td><td>{a.names.UK ?? '-'}</td><td>{a.names.AU ?? '-'}</td>
+                  <td>{a.tone ?? '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section title="Reps" right={isAdmin && !adding ? <button type="button" className="btn" onClick={() => setAdding(true)}>Add rep</button> : null}>
+        {adding && (
+          <form className="form-grid" onSubmit={submit} style={{ padding: '4px 0 14px' }}>
+            <label htmlFor="r-name">Real name</label><input id="r-name" className="field" value={form.name} onChange={set('name')} required />
+            <label htmlFor="r-pseudo">Name customers see</label><input id="r-pseudo" className="field" value={form.pseudo_name} onChange={set('pseudo_name')} required />
+            <label htmlFor="r-email">Email</label><input id="r-email" className="field" type="email" value={form.email} onChange={set('email')} required />
+            <label htmlFor="r-pass">Temporary password</label><input id="r-pass" className="field" type="password" autoComplete="new-password" minLength={8} value={form.password} onChange={set('password')} required />
+            <label htmlFor="r-cat">Category</label>
+            <select id="r-cat" className="field" value={form.category} onChange={set('category')}><option value="ebook">E-book</option><option value="website">Website</option></select>
+            <label htmlFor="r-reg">Region</label>
+            <select id="r-reg" className="field" value={form.region} onChange={set('region')}><option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option></select>
+            <label htmlFor="r-start">Shift (Karachi time)</label>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input id="r-start" className="field" type="time" value={form.shift_start} onChange={set('shift_start')} aria-label="Shift start" />
+              <span className="muted">to</span>
+              <input className="field" type="time" value={form.shift_end} onChange={set('shift_end')} aria-label="Shift end" />
+            </div>
+            <span />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button type="submit" className="btn btn--dark" disabled={busy}>{busy ? 'Saving…' : 'Add rep'}</button>
+              <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
+              {error && <span className="tone-lost" role="alert">{error}</span>}
+            </div>
+          </form>
+        )}
+        <div className="table-wrap">
+          <table className="table" style={{ minWidth: 700 }}>
+            <thead><tr>
+              <th scope="col" style={{ width: '20%' }}>Rep</th>
+              <th scope="col" style={{ width: '16%' }}>Category</th>
+              <th scope="col" style={{ width: '10%' }}>Region</th>
+              <th scope="col" style={{ width: '24%' }}>Shift (Karachi time)</th>
+              <th scope="col" style={{ width: '14%' }}>Role</th>
+              <th scope="col" style={{ width: '16%' }}>Status</th>
+            </tr></thead>
+            <tbody>
+              {settings.reps.length === 0 && <TableNote cols={6}>No reps yet.</TableNote>}
+              {settings.reps.map((r) => (
+                <tr key={r.id}>
+                  <th scope="row">{r.name}</th>
+                  <td>{categoryLabel(r.category)}</td>
+                  <td>{r.region ?? '-'}</td>
+                  <td>{shiftLabel(r.shift_start, r.shift_end)}</td>
+                  <td>{r.role === 'admin' ? 'Admin' : 'Rep'}</td>
+                  <td>{r.status === 'active' ? 'Active' : 'Disabled'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </>
+  );
+}
+
+function ShortcutsTab({ settings, reload }: { settings: SettingsData; reload: () => Promise<void> }) {
+  const [trigger, setTrigger] = useState('/');
+  const [body, setBody] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/settings/shortcuts', { body: { trigger: trigger.trim().toLowerCase(), body: body.trim() } });
+      setTrigger('/');
+      setBody('');
+      await reload();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Shortcuts" right="Type / in an empty reply box to use them">
+      <form className="shortcut-form" onSubmit={submit}>
+        <label htmlFor="s-trigger" className="sr-only">Shortcut</label>
+        <input id="s-trigger" className="field" style={{ width: 140 }} value={trigger} onChange={(e) => setTrigger(e.target.value)} placeholder="/thanks" />
+        <label htmlFor="s-body" className="sr-only">Message</label>
+        <input id="s-body" className="field" style={{ flex: 1 }} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message the shortcut inserts" />
+        <button type="submit" className="btn" disabled={busy || trigger.length < 2 || !body.trim()}>Save shortcut</button>
+        {error && <span className="tone-lost" role="alert">{error}</span>}
+      </form>
+      <div className="table-wrap">
+        <table className="table" style={{ minWidth: 600 }}>
+          <thead><tr>
+            <th scope="col" style={{ width: '18%' }}>Shortcut</th>
+            <th scope="col" style={{ width: '82%' }}>Message</th>
+          </tr></thead>
+          <tbody>
+            {settings.shortcuts.map((s) => (
+              <tr key={s.id}>
+                <th scope="row"><button type="button" className="btn btn--link" onClick={() => { setTrigger(s.trigger); setBody(s.body); }}>{s.trigger}</button></th>
+                <td>{s.body}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
+function PricingTab({ settings, isAdmin, reload }: { settings: SettingsData; isAdmin: boolean; reload: () => Promise<void> }) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [pct, setPct] = useState('');
+  const [over, setOver] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const start = (r: SettingsData['pricing_rules'][number]) => {
+    setEditing(r.id);
+    setPct(String(r.max_discount_pct));
+    setOver(String(r.approval_over / 100));
+    setError(null);
+  };
+
+  const save = async (id: number) => {
+    try {
+      await api(`/settings/pricing-rules/${id}`, { method: 'PUT', body: { max_discount_pct: Number(pct), approval_over: Math.round(parseFloat(over) * 100) } });
+      setEditing(null);
+      await reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  return (
+    <Section title="Pricing rules" right="The AI can offer packages up to these limits on its own">
+      {error && <p className="tone-lost" role="alert">{error}</p>}
+      <div className="table-wrap">
+        <table className="table" style={{ minWidth: 700 }}>
+          <thead><tr>
+            <th scope="col" style={{ width: '16%' }}>Category</th>
+            <th scope="col" style={{ width: '12%' }}>Region</th>
+            <th scope="col" style={{ width: '20%' }}>Max discount</th>
+            <th scope="col" style={{ width: '28%' }}>Needs approval above</th>
+            <th scope="col" style={{ width: '24%' }}><span className="sr-only">Actions</span></th>
+          </tr></thead>
+          <tbody>
+            {settings.pricing_rules.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">{categoryLabel(r.category)}</th>
+                <td>{r.region}</td>
+                {editing === r.id ? (
+                  <>
+                    <td><input className="field" aria-label="Max discount percent" style={{ width: 70 }} inputMode="numeric" value={pct} onChange={(e) => setPct(e.target.value.replace(/\D/g, ''))} /> %</td>
+                    <td><input className="field" aria-label="Approval amount" style={{ width: 110 }} inputMode="decimal" value={over} onChange={(e) => setOver(e.target.value.replace(/[^0-9.]/g, ''))} /></td>
+                    <td style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" className="btn btn--dark" onClick={() => { void save(r.id); }}>Save</button>
+                      <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td>{r.max_discount_pct}%</td>
+                    <td>{r.approval_over_text}</td>
+                    <td>{isAdmin && <button type="button" className="btn btn--link" onClick={() => start(r)}>Edit</button>}</td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Section>
   );
 }

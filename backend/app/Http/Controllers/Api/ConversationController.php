@@ -144,6 +144,7 @@ class ConversationController extends Controller
                 'status' => $c->status,
                 'won_amount' => $c->won_amount ? $c->brand->region->money($c->won_amount) : null,
                 'messages' => $c->message_count,
+                'preview' => str($c->messages()->whereIn('author', ['visitor', 'agent', 'human'])->value('body') ?? '')->limit(120)->toString(),
                 'date' => $c->created_at->toIso8601String(),
             ]),
             'meta' => ['page' => $page->currentPage(), 'pages' => $page->lastPage(), 'total' => $page->total()],

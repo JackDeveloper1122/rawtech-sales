@@ -1,61 +1,64 @@
 import { useState } from 'react';
-import { brands, team } from '../data/mock';
-import { PageHeader, PresenceDot, Section, Segmented, Stats } from '../components/ui';
+import { useApi } from '../api/useApi';
+import type { TeamRow } from '../api/types';
+import { categoryLabel } from '../lib/format';
+import { ErrorBar, PageHeader, PresenceDot, Section, Segmented, Stats, TableNote } from '../components/ui';
 
-type Range = 'now' | 'today' | 'week';
-const figures: Record<Range, [string, string, string, string]> = {
-  now: ['3', '9', '0', '6 sec'],
-  today: ['68', '64', '1', '7 sec'],
-  week: ['412', '398', '6', '8 sec'],
-};
+type Range = 'now' | 'today' | '7d';
+interface MonitorData {
+  stats: { chats: number; open: number; taken_over: number; won: number; unanswered: number };
+  team: TeamRow[];
+  brands: { brand: string; region: string; category: string; agent: string | null; chats: number; won: number; revenue: string }[];
+}
 
 export default function Monitor() {
   const [range, setRange] = useState<Range>('today');
-  const f = figures[range];
+  const { data, error } = useApi<MonitorData>(`/monitor?range=${range}`, 15000);
+  const s = data?.stats;
 
   return (
     <>
       <PageHeader title="Monitor" />
       <div className="toolbar">
         <Segmented label="Time range" value={range} onChange={setRange} options={[
-          { value: 'now', label: 'Right now' }, { value: 'today', label: 'Today' }, { value: 'week', label: 'Last 7 days' },
+          { value: 'now', label: 'Last 30 mins' }, { value: 'today', label: 'Today' }, { value: '7d', label: 'Last 7 days' },
         ]} />
-        <span className="push muted">Live</span>
+        <span className="push muted">{data ? 'Live' : 'Loading…'}</span>
       </div>
+      <ErrorBar message={error} />
       <Stats items={[
-        { value: f[0], label: 'Incoming chats' },
-        { value: f[1], label: 'Served chats' },
-        { value: f[2], label: 'Missed chats' },
-        { value: f[3], label: 'Avg wait' },
-        { value: team.filter((m) => m.presence === 'online').length, label: 'Agents online' },
+        { value: s?.chats ?? '–', label: 'Chats' },
+        { value: s?.open ?? '–', label: 'Still open' },
+        { value: s?.taken_over ?? '–', label: 'Taken over' },
+        { value: s?.won ?? '–', label: 'Won' },
+        { value: s?.unanswered ?? '–', label: 'No reply yet' },
       ]} />
 
-      <Section title="Agents" right={`${team.length} agents`}>
+      <Section title="Agents and reps" right={data ? `${data.team.length} total` : ''}>
         <div className="table-wrap">
-          <table className="table" style={{ minWidth: 900 }}>
+          <table className="table" style={{ minWidth: 860 }}>
             <thead><tr>
-              <th scope="col" style={{ width: '18%' }}>Name</th>
+              <th scope="col" style={{ width: '20%' }}>Name</th>
               <th scope="col" style={{ width: '9%' }}>Type</th>
-              <th scope="col" style={{ width: '12%' }}>Status</th>
-              <th scope="col" style={{ width: '9%' }}>Active</th>
-              <th scope="col" style={{ width: '9%' }}>Served</th>
-              <th scope="col" style={{ width: '11%' }}>Taken over</th>
-              <th scope="col" style={{ width: '8%' }}>Won</th>
-              <th scope="col" style={{ width: '11%' }}>Avg reply</th>
+              <th scope="col" style={{ width: '13%' }}>Status</th>
+              <th scope="col" style={{ width: '13%' }}>Shift</th>
+              <th scope="col" style={{ width: '10%' }}>Active</th>
+              <th scope="col" style={{ width: '9%' }}>Won</th>
+              <th scope="col" style={{ width: '13%' }}>Revenue</th>
               <th scope="col" style={{ width: '13%' }}>Covers</th>
             </tr></thead>
             <tbody>
-              {team.map((m) => (
+              {!data && <TableNote cols={8}>Loading…</TableNote>}
+              {data?.team.map((m) => (
                 <tr key={m.id}>
                   <th scope="row"><PresenceDot kind={m.kind} presence={m.presence} />{m.name}</th>
-                  <td>{m.kind === 'ai' ? 'AI' : 'Rep'}</td>
-                  <td>{m.presence === 'online' ? 'Online' : 'Off shift'}</td>
-                  <td>{m.activeChats}</td>
-                  <td>{m.servedToday}</td>
-                  <td>{m.takenOverToday ?? '-'}</td>
-                  <td>{m.wonToday}</td>
-                  <td>{m.avgReply}</td>
-                  <td>{m.region} {m.category === 'ebook' ? 'e-book' : 'website'}</td>
+                  <td>{m.kind === 'agent' ? 'AI' : 'Rep'}</td>
+                  <td>{m.status}</td>
+                  <td>{m.shift ?? (m.kind === 'agent' ? '24/7' : '-')}</td>
+                  <td>{m.active_chats}</td>
+                  <td>{m.won}</td>
+                  <td>{m.revenue.length ? m.revenue.join(' · ') : '-'}</td>
+                  <td>{m.covers}</td>
                 </tr>
               ))}
             </tbody>
@@ -63,24 +66,30 @@ export default function Monitor() {
         </div>
       </Section>
 
-      <Section title="Chats by brand" right="Today">
+      <Section title="Chats by brand">
         <div className="table-wrap">
           <table className="table" style={{ minWidth: 760 }}>
             <thead><tr>
               <th scope="col" style={{ width: '26%' }}>Brand</th>
-              <th scope="col" style={{ width: '18%' }}>Agent</th>
-              <th scope="col" style={{ width: '14%' }}>Chats</th>
-              <th scope="col" style={{ width: '14%' }}>Region</th>
-              <th scope="col" style={{ width: '28%' }}>Category</th>
+              <th scope="col" style={{ width: '16%' }}>Agent</th>
+              <th scope="col" style={{ width: '12%' }}>Region</th>
+              <th scope="col" style={{ width: '14%' }}>Category</th>
+              <th scope="col" style={{ width: '10%' }}>Chats</th>
+              <th scope="col" style={{ width: '10%' }}>Won</th>
+              <th scope="col" style={{ width: '12%' }}>Revenue</th>
             </tr></thead>
             <tbody>
-              {brands.map((b) => (
-                <tr key={b.id}>
-                  <th scope="row">{b.name}</th>
-                  <td>{b.agentName}</td>
-                  <td>{b.chatsToday}</td>
+              {!data && <TableNote cols={7}>Loading…</TableNote>}
+              {data?.brands.length === 0 && <TableNote cols={7}>No brands yet.</TableNote>}
+              {data?.brands.map((b) => (
+                <tr key={b.brand}>
+                  <th scope="row">{b.brand}</th>
+                  <td>{b.agent ?? '-'}</td>
                   <td>{b.region}</td>
-                  <td>{b.category === 'ebook' ? 'E-book' : 'Website'}</td>
+                  <td>{categoryLabel(b.category)}</td>
+                  <td>{b.chats}</td>
+                  <td>{b.won}</td>
+                  <td>{b.revenue}</td>
                 </tr>
               ))}
             </tbody>

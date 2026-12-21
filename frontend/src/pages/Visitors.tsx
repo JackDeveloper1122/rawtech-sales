@@ -1,38 +1,36 @@
 import { useMemo, useState } from 'react';
-import { brandById, visitors } from '../data/mock';
-import type { Visitor } from '../data/types';
+import type { ApiVisitor } from '../api/types';
+import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
-import { PageHeader, Section, Segmented } from '../components/ui';
+import { useLive } from '../state/live';
+import { PageHeader, Section, Segmented, TableNote } from '../components/ui';
 
 type GroupBy = 'activity' | 'brand' | 'lead';
 
 export default function Visitors() {
-  const { openChat, conversations } = useChats();
+  const { openChat } = useChats();
+  const { visitors } = useLive();
   const [view, setView] = useState<'list' | 'visual'>('list');
   const [groupBy, setGroupBy] = useState<GroupBy>('activity');
   const [q, setQ] = useState('');
 
-  const filtered = visitors.filter((v) => {
+  const all = useMemo(() => [...(visitors?.served ?? []), ...(visitors?.browsing ?? [])], [visitors]);
+  const filtered = all.filter((v) => {
     const s = q.trim().toLowerCase();
-    if (!s) return true;
-    return [v.name, v.viewing, brandById(v.brandId)?.name ?? ''].some((x) => x.toLowerCase().includes(s));
+    return !s || [v.name, v.viewing ?? '', v.brand, v.email ?? ''].some((x) => x.toLowerCase().includes(s));
   });
 
   const groups = useMemo(() => {
-    const by = new Map<string, Visitor[]>();
-    const key = (v: Visitor) =>
-      groupBy === 'activity' ? (v.activity === 'served' ? 'Currently served' : 'Browsing')
-        : groupBy === 'brand' ? (brandById(v.brandId)?.name ?? 'Other')
-          : v.lead ? `${v.lead.label} leads` : 'No lead yet';
+    const by = new Map<string, ApiVisitor[]>();
+    const key = (v: ApiVisitor) =>
+      groupBy === 'activity' ? (v.state === 'chatting' ? 'Currently served' : 'Browsing')
+        : groupBy === 'brand' ? v.brand
+          : v.lead_score ? `${v.lead_label} leads` : 'No lead yet';
     filtered.forEach((v) => by.set(key(v), [...(by.get(key(v)) ?? []), v]));
     return [...by.entries()];
   }, [filtered, groupBy]);
 
-  const servedBy = (v: Visitor) => {
-    const c = conversations[v.id];
-    if (!c) return v.servedBy ?? '-';
-    return c.owner === 'agent' ? `${c.aiAgent} (AI)` : c.rep;
-  };
+  const open = (v: ApiVisitor) => { if (v.conversation_id) openChat(v.conversation_id); };
 
   return (
     <>
@@ -52,17 +50,22 @@ export default function Visitors() {
         <input id="vsearch" className="search push" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
+      {!visitors && <div className="empty">Loading visitors…</div>}
+      {visitors && filtered.length === 0 && <div className="empty">{q ? 'No visitors match your search.' : 'No visitors on your sites right now.'}</div>}
+
       {view === 'visual' ? (
-        <Section title="Visual view">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '8px 0 12px' }}>
-            {filtered.map((v) => (
-              <button key={v.id} type="button" className="btn" style={{ height: 'auto', padding: 10, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400 }} onClick={() => openChat(v.id)}>
-                <span className="dock__swatch" style={{ background: v.color }} />
-                <span style={{ textAlign: 'left' }}><b>{v.name}</b><br /><span className="muted">{v.viewing}</span></span>
-              </button>
-            ))}
-          </div>
-        </Section>
+        filtered.length > 0 && (
+          <Section title="Visual view">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '8px 0 12px' }}>
+              {filtered.map((v) => (
+                <button key={v.id} type="button" className="btn" disabled={!v.conversation_id} style={{ height: 'auto', padding: 10, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400 }} onClick={() => open(v)}>
+                  <span className="dock__swatch" style={{ background: v.color }} />
+                  <span style={{ textAlign: 'left' }}><b>{v.name}</b><br /><span className="muted">{v.viewing ?? v.brand}</span></span>
+                </button>
+              ))}
+            </div>
+          </Section>
+        )
       ) : groups.map(([title, rows]) => (
         <Section key={title} title={title} right={`Visitors: ${rows.length}`}>
           <div className="table-wrap">
@@ -70,23 +73,28 @@ export default function Visitors() {
               <thead><tr>
                 <th scope="col" style={{ width: '3%' }}><span className="sr-only">Type</span></th>
                 <th scope="col" style={{ width: '17%' }}>Visitor</th>
-                <th scope="col" style={{ width: '8%' }}>Online</th>
+                <th scope="col" style={{ width: '9%' }}>Last seen</th>
                 <th scope="col" style={{ width: '13%' }}>Served by</th>
-                <th scope="col" style={{ width: '28%' }}>Viewing</th>
+                <th scope="col" style={{ width: '27%' }}>Viewing</th>
                 <th scope="col" style={{ width: '13%' }}>Brand</th>
                 <th scope="col" style={{ width: '9%' }}>Lead</th>
                 <th scope="col" style={{ width: '9%' }}>Visits</th>
               </tr></thead>
               <tbody>
+                {rows.length === 0 && <TableNote cols={8}>None</TableNote>}
                 {rows.map((v) => (
                   <tr key={v.id}>
-                    <td><span className="type-icon" style={{ background: v.activity === 'served' ? '#8BC34A' : '#B0B6BC' }} /></td>
-                    <th scope="row"><button type="button" className="btn btn--link" onClick={() => openChat(v.id)}>{v.name}</button></th>
-                    <td>{v.online}</td>
-                    <td>{servedBy(v)}</td>
-                    <td className="cell-ellipsis"><span className="count-chip">{v.pagesViewed}</span>{v.viewing}</td>
-                    <td>{brandById(v.brandId)?.name}</td>
-                    <td className={v.lead?.label === 'Hot' ? 'tone-hot' : ''}>{v.lead ? `${v.lead.label} ${v.lead.score}` : '-'}</td>
+                    <td><span className="type-icon" style={{ background: v.state === 'chatting' ? '#8BC34A' : '#B0B6BC' }} /></td>
+                    <th scope="row">
+                      {v.conversation_id
+                        ? <button type="button" className="btn btn--link" onClick={() => open(v)}>{v.name}</button>
+                        : v.name}
+                    </th>
+                    <td>{ago(v.last_seen_at)}</td>
+                    <td>{v.served_by ?? '-'}</td>
+                    <td className="cell-ellipsis"><span className="count-chip">{v.path.length}</span>{v.viewing ?? '-'}</td>
+                    <td>{v.brand}</td>
+                    <td className={v.lead_label === 'Hot' ? 'tone-hot' : ''}>{v.lead_score ? `${v.lead_label} ${v.lead_score}` : '-'}</td>
                     <td>{v.visits || '-'}</td>
                   </tr>
                 ))}

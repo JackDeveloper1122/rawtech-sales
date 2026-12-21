@@ -34,7 +34,8 @@ class DashboardTest extends ApiTestCase
         $this->asRep();
 
         $res = $this->getJson('/api/history?q=roofing')->assertOk();
-        $this->assertContains('Mike R.', collect($res->json('data'))->pluck('visitor'));
+        $mike = collect($res->json('data'))->firstWhere('visitor', 'Mike R.');
+        $this->assertStringContainsString('roofing', $mike['preview']);
 
         $won = $this->getJson('/api/history?status=won')->assertOk();
         $this->assertSame(3, $won->json('meta.total'));
@@ -44,6 +45,7 @@ class DashboardTest extends ApiTestCase
     {
         $this->asRep();
 
-        $this->getJson('/api/monitor?range=7d')->assertOk()->assertJsonCount(6, 'brands');
+        $this->getJson('/api/monitor?range=7d')->assertOk()->assertJsonCount(6, 'brands')
+            ->assertJsonStructure(['stats' => ['chats', 'open', 'taken_over', 'won', 'unanswered'], 'team' => [['id', 'name', 'kind', 'presence']]]);
     }
 }

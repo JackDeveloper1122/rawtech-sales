@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import logoMark from '../assets/logo-mark.svg';
 import { Link, NavLink } from 'react-router-dom';
-import { team } from '../data/mock';
-import { useChats } from '../state/chats';
+import { useAuth } from '../state/auth';
+import { useLive } from '../state/live';
 import { BrandsIcon, HistoryIcon, HomeIcon, MonitorIcon, SettingsIcon, TeamIcon, VisitorsIcon } from './Icons';
+import type { Rep } from '../api/types';
 
 const links = [
   { to: '/', label: 'Home', Icon: HomeIcon, end: true },
@@ -16,9 +17,10 @@ const links = [
 
 export default function Sidebar() {
   const [teamOpen, setTeamOpen] = useState(true);
-  const { conversations } = useChats();
-  const online = team.filter((m) => m.presence === 'online');
-  const approvals = Object.values(conversations).filter((c) => c.approval).length;
+  const { user, setPresence } = useAuth();
+  const { home } = useLive();
+  const online = (home?.team ?? []).filter((m) => m.presence === 'online');
+  const approvals = (home?.attention ?? []).filter((a) => a.why.startsWith('Price approval')).length;
 
   return (
     <nav aria-label="Main" className="sidebar">
@@ -27,10 +29,10 @@ export default function Sidebar() {
       </Link>
       <div className="sidebar__status">
         <label htmlFor="status" className="sr-only">Your status</label>
-        <select id="status" className="status-select" defaultValue="online">
+        <select id="status" className="status-select" value={user?.presence ?? 'online'} onChange={(e) => { void setPresence(e.target.value as Rep['presence']); }}>
           <option value="online">● Online</option>
           <option value="away">● Away</option>
-          <option value="invisible">● Invisible</option>
+          <option value="offline">● Invisible</option>
         </select>
       </div>
       {links.map(({ to, label, Icon, end }) => (
@@ -43,11 +45,11 @@ export default function Sidebar() {
       </button>
       {teamOpen && (
         <div className="team-list">
-          <div className="team-all">View all<span className="count-pill">{online.length}</span></div>
+          <div className="team-all">Online<span className="count-pill">{online.length}</span></div>
           {online.map((m) => (
             <div key={m.id} className="team-member">
-              <span className={`dot ${m.kind === 'ai' ? 'dot--ai' : 'dot--online'}`} />
-              {m.name}{m.kind === 'ai' ? ' (AI)' : ''}
+              <span className={`dot ${m.kind === 'agent' ? 'dot--ai' : 'dot--online'}`} />
+              {m.name}
             </div>
           ))}
         </div>
