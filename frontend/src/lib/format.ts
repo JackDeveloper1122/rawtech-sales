@@ -33,3 +33,9 @@ export function shiftLabel(start: string | null, end: string | null): string {
   };
   return `${fmt(start)} – ${fmt(end)}`;
 }
+
+/** "just now" or "5 mins ago" */
+export function since(iso: string | null | undefined): string {
+  const a = ago(iso);
+  return a === 'just now' || a === '-' ? a : `${a} ago`;
+}

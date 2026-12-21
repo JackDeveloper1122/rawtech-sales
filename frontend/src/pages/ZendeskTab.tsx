@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, api } from '../api/client';
+import { useApi } from '../api/useApi';
+import type { Region } from '../api/types';
+import { since } from '../lib/format';
+import { Section } from '../components/ui';
+
+export interface ZendeskConnection {
+  id: number;
+  address: string;
+  region: Region;
+  status: 'pending' | 'connected' | 'error';
+  import_done: boolean;
+  last_synced_at: string | null;
+  last_error: string | null;
+  redirect_uri: string;
+  won_tags: string[];
+  ebook_departments: string[];
+  chats: number;
+  won: number;
+  lost: number;
+  unknown: number;
+  departments: Record<string, number>;
+  top_tags: Record<string, number>;
+}
+
+const errorText = (e: unknown) => {
+  const err = e as ApiError;
+  return Object.values(err.errors ?? {})[0]?.[0] ?? err.message;
+};
+
+export default function ZendeskTab({ notice }: { notice?: string | null }) {
+  const list = useApi<ZendeskConnection[]>('/integrations');
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <>
+      {notice && <div className="ok-bar" role="status">{notice}</div>}
+      <Section title="Zendesk accounts" right={!adding ? <button type="button" className="btn" onClick={() => setAdding(true)}>Connect account</button> : null}>
+        <p className="muted" style={{ margin: '0 0 10px' }}>Past Zendesk chats teach each region’s AI how your best reps sell. One account per region.</p>
+        {adding && <ConnectForm onCancel={() => setAdding(false)} />}
+        {list.error && <p className="tone-lost">{list.error}</p>}
+        {list.data?.length === 0 && !adding && <p className="muted">No Zendesk accounts connected yet.</p>}
+        {list.data?.map((c) => <Connection key={c.id} c={c} reload={list.reload} />)}
+      </Section>
+    </>
+  );
+}
+
+function ConnectForm({ onCancel }: { onCancel: () => void }) {
+  const [address, setAddress] = useState('');
+  const [region, setRegion] = useState<Region>('UK');
+  const [clientId, setClientId] = useState('');
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<{ authorize_url: string }>('/integrations/zendesk', {
+        body: { subdomain: address, region, client_id: clientId, client_secret: secret },
+      });
+      window.location.assign(res.authorize_url); // Zendesk asks you to Allow, then sends you back here
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="form-grid zd-form" onSubmit={submit}>
+      <label htmlFor="zd-address">Zendesk address</label>
+      <input id="zd-address" className="field" placeholder="yourcompany.zendesk.com" value={address} onChange={(e) => setAddress(e.target.value)} required />
+      <label htmlFor="zd-region">Region</label>
+      <select id="zd-region" className="field" value={region} onChange={(e) => setRegion(e.target.value as Region)}>
+        <option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option>
+      </select>
+      <label htmlFor="zd-id">Client ID</label>
+      <input id="zd-id" className="field" autoComplete="off" spellCheck={false} value={clientId} onChange={(e) => setClientId(e.target.value)} required />
+      <label htmlFor="zd-secret">Client secret</label>
+      <input id="zd-secret" className="field" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} required />
+      <span />
+      <span className="muted">Stored encrypted. In Zendesk the API client’s redirect URL must be <code>{window.location.origin}</code></span>
+      <span />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="submit" className="btn btn--dark" disabled={busy || !address || !clientId || !secret}>{busy ? 'Opening Zendesk…' : 'Connect to Zendesk'}</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        {error && <span className="tone-lost" role="alert">{error}</span>}
+      </div>
+    </form>
+  );
+}
+
+function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise<void> }) {
+  const [syncing, setSyncing] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tags, setTags] = useState(c.won_tags.join(', '));
+  const [savedTags, setSavedTags] = useState(false);
+  const stop = useRef(false);
+
+  useEffect(() => () => { stop.current = true; }, []);
+  useEffect(() => { setTags(c.won_tags.join(', ')); }, [c.won_tags]);
+
+  const importAll = async () => {
+    setSyncing(true);
+    setError(null);
+    stop.current = false;
+    let imported = 0;
+    try {
+      // Each call imports one page; keep going until Zendesk has no more.
+      for (let i = 0; i < 2000 && !stop.current; i++) {
+        const res = await api<{ imported: number; done: boolean; total: number }>(`/integrations/${c.id}/sync`, { method: 'POST', body: {} });
+        imported += res.imported;
+        setProgress(`Imported ${imported} this run · ${res.total} stored`);
+        if (res.done) break;
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSyncing(false);
+      await reload();
+    }
+  };
+
+  const reconnect = async () => {
+    setError('Click Connect account and enter the Client ID and secret again to reconnect.');
+  };
+
+  const saveTags = async () => {
+    try {
+      await api(`/integrations/${c.id}`, { method: 'PUT', body: { won_tags: tags.split(',').map((t) => t.trim()).filter(Boolean) } });
+      setSavedTags(true);
+      await reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const toggleDept = async (d: string) => {
+    const next = c.ebook_departments.includes(d) ? c.ebook_departments.filter((x) => x !== d) : [...c.ebook_departments, d];
+    try {
+      await api(`/integrations/${c.id}`, { method: 'PUT', body: { ebook_departments: next } });
+      await reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm(`Disconnect ${c.address}? Imported chats from it are deleted too.`)) return;
+    await api(`/integrations/${c.id}`, { method: 'DELETE' }).catch((err) => setError(errorText(err)));
+    await reload();
+  };
+
+  const statusText = c.status === 'connected' ? 'Connected' : c.status === 'pending' ? 'Waiting for Zendesk approval' : 'Needs reconnecting';
+  const addTag = (t: string) => {
+    const list = tags.split(',').map((x) => x.trim()).filter(Boolean);
+    if (!list.map((x) => x.toLowerCase()).includes(t.toLowerCase())) setTags([...list, t].join(', '));
+    setSavedTags(false);
+  };
+
+  return (
+    <div className="zd-card">
+      <div className="zd-card__head">
+        <div>
+          <b>{c.address}</b> <span className="muted">· {c.region}</span>
+          <div className={c.status === 'connected' ? 'tone-won' : c.status === 'error' ? 'tone-lost' : 'tone-warn'}>{statusText}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {c.status === 'connected' && (syncing
+            ? <button type="button" className="btn" onClick={() => { stop.current = true; }}>Pause import</button>
+            : <button type="button" className="btn btn--dark" onClick={() => { void importAll(); }}>{c.chats ? (c.import_done ? 'Check for new chats' : 'Continue import') : 'Import chats'}</button>)}
+          {c.status !== 'connected' && <button type="button" className="btn" onClick={() => { void reconnect(); }}>Reconnect</button>}
+          <button type="button" className="btn" onClick={() => { void remove(); }}>Disconnect</button>
+        </div>
+      </div>
+
+      {(progress || error || c.last_error) && (
+        <div className="zd-card__line">
+          {progress && <span className="muted">{syncing ? '⏳ ' : '✓ '}{progress}</span>}
+          {(error || c.last_error) && <span className="tone-lost" role="alert">{error ?? c.last_error}</span>}
+        </div>
+      )}
+
+      <div className="stats zd-stats">
+        <div className="stat"><div className="stat__value">{c.chats}</div><div className="stat__label">Chats imported</div></div>
+        <div className="stat"><div className="stat__value tone-won">{c.won}</div><div className="stat__label">Won</div></div>
+        <div className="stat"><div className="stat__value">{c.lost}</div><div className="stat__label">Replied, not won</div></div>
+        <div className="stat"><div className="stat__value">{c.unknown}</div><div className="stat__label">No reply</div></div>
+        <div className="stat"><div className="stat__value" style={{ fontSize: 15 }}>{c.last_synced_at ? `${since(c.last_synced_at)}` : 'Never'}</div><div className="stat__label">Last import</div></div>
+      </div>
+
+      {c.chats > 0 && (
+        <>
+          <div className="zd-card__block">
+            <label htmlFor={`tags-${c.id}`}><b>Tags that mean “sold”</b></label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input id={`tags-${c.id}`} className="field" style={{ flex: 1 }} value={tags} onChange={(e) => { setTags(e.target.value); setSavedTags(false); }} />
+              <button type="button" className="btn" onClick={() => { void saveTags(); }}>{savedTags ? 'Saved' : 'Save'}</button>
+            </div>
+            {Object.keys(c.top_tags).length > 0 && (
+              <div className="zd-chips">
+                <span className="muted">Tags found:</span>
+                {Object.entries(c.top_tags).map(([t, n]) => (
+                  <button key={t} type="button" className="tag zd-chip" onClick={() => addTag(t)} title="Add to sold tags">{t} <span className="faint">{n}</span></button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {Object.keys(c.departments).length > 0 && (
+            <div className="zd-card__block">
+              <b>Which departments are e-book?</b>
+              <div className="zd-depts">
+                {Object.entries(c.departments).map(([d, n]) => (
+                  <label key={d} className="check-row">
+                    <input type="checkbox" checked={c.ebook_departments.includes(d)} onChange={() => { void toggleDept(d); }} style={{ width: 16, height: 16 }} />
+                    {d} <span className="faint">({n} chats)</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

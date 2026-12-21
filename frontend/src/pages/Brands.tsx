@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '../api/client';
 import { useApi } from '../api/useApi';
 import type { ApiBrand, Category, Region } from '../api/types';
-import { ago, categoryLabel } from '../lib/format';
+import { categoryLabel, since } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
 import { ErrorBar, PageHeader, Section, TableNote } from '../components/ui';
@@ -64,7 +64,7 @@ export default function Brands() {
                   <td>{b.agent ?? '-'}</td>
                   <td>{b.plans_count}</td>
                   <td>{b.chats_today}</td>
-                  <td>{b.synced_at ? `${ago(b.synced_at)} ago` : 'Never'}</td>
+                  <td>{b.synced_at ? `${since(b.synced_at)}` : 'Never'}</td>
                   <td className={b.status === 'prices_changed' ? 'tone-warn' : b.status === 'live' ? 'tone-won' : ''}>{statusLabel[b.status]}</td>
                 </tr>
               ))}

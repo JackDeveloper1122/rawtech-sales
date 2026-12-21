@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import ZendeskTab from './ZendeskTab';
 import { ApiError, api } from '../api/client';
 import type { Category, Region, SettingsData } from '../api/types';
 import { categoryLabel, shiftLabel } from '../lib/format';
@@ -6,10 +8,11 @@ import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
 import { PageHeader, Section, TableNote } from '../components/ui';
 
-type Tab = 'agents' | 'shortcuts' | 'handover' | 'pricing' | 'widget';
+type Tab = 'agents' | 'shortcuts' | 'zendesk' | 'handover' | 'pricing' | 'widget';
 const tabs: { id: Tab; label: string }[] = [
   { id: 'agents', label: 'Agents & reps' },
   { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'zendesk', label: 'Zendesk' },
   { id: 'pricing', label: 'Pricing rules' },
   { id: 'handover', label: 'Handover rules' },
   { id: 'widget', label: 'Chat widget' },
@@ -29,7 +32,8 @@ const errorText = (e: unknown) => {
 };
 
 export default function Settings() {
-  const [tab, setTab] = useState<Tab>('agents');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'agents');
   const { user } = useAuth();
   const { settings, reloadSettings } = useLive();
   const isAdmin = user?.role === 'admin';
@@ -48,6 +52,7 @@ export default function Settings() {
           {settings && tab === 'agents' && <AgentsTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
           {settings && tab === 'shortcuts' && <ShortcutsTab settings={settings} reload={reloadSettings} />}
           {settings && tab === 'pricing' && <PricingTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
+          {tab === 'zendesk' && (isAdmin ? <ZendeskTab notice={params.get('notice')} /> : <p className="muted" style={{ padding: 20 }}>Only admins can connect Zendesk.</p>)}
 
           {tab === 'handover' && (
             <section className="section" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

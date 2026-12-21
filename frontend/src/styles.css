@@ -298,3 +298,17 @@ button { cursor: pointer; }
 .plan-rows { display: flex; flex-direction: column; gap: 6px; }
 .plan-row { display: flex; align-items: center; gap: 6px; }
 .shortcut-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0 12px; }
+
+/* Zendesk */
+.ok-bar { margin: 12px 0 0; padding: 9px 12px; border-radius: var(--radius); background: #ECFDF3; border: 1px solid #ABEFC6; color: #067647; font-size: 12.5px; }
+.zd-form { padding: 6px 0 16px; }
+.zd-form code { font-family: 'JetBrains Mono Variable', monospace; font-size: 12px; background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+.zd-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; background: #fff; box-shadow: var(--shadow-sm); }
+.zd-card__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.zd-card__head b { font-size: 14px; }
+.zd-card__line { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; }
+.zd-stats { padding: 0; border: 0; }
+.zd-card__block { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+.zd-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.zd-chip { border: 0; cursor: pointer; }
+.zd-depts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 12px; }

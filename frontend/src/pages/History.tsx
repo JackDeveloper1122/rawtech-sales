@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../api/useApi';
 import type { HistoryRow } from '../api/types';
-import { ago } from '../lib/format';
+import { since } from '../lib/format';
 import { useChats } from '../state/chats';
 import { ErrorBar, PageHeader, Segmented, TableNote } from '../components/ui';
 
@@ -67,7 +67,7 @@ export default function History() {
                 <th scope="row"><button type="button" className="btn btn--link" onClick={() => openChat(r.id)}>{r.visitor}</button></th>
                 <td>{r.served_by}</td>
                 <td>{r.brand}</td>
-                <td>{ago(r.date)} ago</td>
+                <td>{since(r.date)}</td>
                 <td className={r.status === 'won' ? 'tone-won' : r.status === 'lost' ? 'tone-lost' : ''}>
                   {r.status === 'won' ? `Won ${r.won_amount ?? ''}` : r.status === 'open' ? 'Open' : r.status === 'lost' ? 'Lost' : '-'}
                 </td>

@@ -1,4 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { api } from './api/client';
 import Sidebar from './components/Sidebar';
 import ChatWindow from './components/ChatWindow';
 import ChatDock from './components/ChatDock';
@@ -13,6 +15,29 @@ import Monitor from './pages/Monitor';
 import Brands from './pages/Brands';
 import Settings from './pages/Settings';
 
+/** Zendesk sends the admin back to the dashboard with ?code=…&state=… after they click Allow. */
+function ZendeskReturn() {
+  const navigate = useNavigate();
+  const done = useRef(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const code = q.get('code');
+    const state = q.get('state');
+    const denied = q.get('error');
+    if (done.current || (!code && !denied) || !state) return;
+    done.current = true;
+    const go = (notice: string) => navigate(`/settings?tab=zendesk&notice=${encodeURIComponent(notice)}`, { replace: true });
+
+    if (denied) { go('Zendesk access was not allowed. Try Connect account again.'); return; }
+    api('/integrations/zendesk/callback', { body: { code, state } })
+      .then(() => go('Zendesk connected. Click Import chats to pull your past chats.'))
+      .catch((e: Error) => go(`Couldn’t connect Zendesk: ${e.message}`));
+  }, [navigate]);
+
+  return null;
+}
+
 function Workspace() {
   const { user, ready } = useAuth();
   if (!ready) return <div className="boot" aria-busy="true">Loading…</div>;
@@ -21,6 +46,7 @@ function Workspace() {
   return (
     <LiveProvider>
       <ChatsProvider>
+        <ZendeskReturn />
         <div className="app">
           <Sidebar />
           <main className="content">
