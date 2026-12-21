@@ -1,4 +1,5 @@
 name: Deploy backend to StackCP
+# Secrets: SSH_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
 
 on:
   push:
