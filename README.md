@@ -75,3 +75,33 @@ cp .env.example .env && php artisan key:generate
 php artisan migrate --seed
 php artisan serve
 ```
+
+### Backend deploy (StackCP)
+
+Push to `main` → **Deploy backend to StackCP** builds `vendor/` on GitHub, uploads Laravel to `~/app` on the API subdomain, copies `public/` into `public_html`, then runs migrations.
+
+First deploy needs the repo secret **`API_ENV`**: the full server `.env` (never commit it):
+
+```
+APP_NAME="Rawtech Sales"
+APP_ENV=production
+APP_DEBUG=false
+APP_KEY=
+APP_URL=https://rt-sales-api.websitedemolink.xyz
+FRONTEND_URL=https://rt-sales.websitedemolink.xyz
+CORS_ORIGINS=https://rt-sales.websitedemolink.xyz,http://localhost:5173
+DB_CONNECTION=mysql
+DB_HOST=<StackCP MySQL host>
+DB_PORT=3306
+DB_DATABASE=<database name>
+DB_USERNAME=<database user>
+DB_PASSWORD=<database password>
+SESSION_DRIVER=database
+CACHE_STORE=database
+QUEUE_CONNECTION=database
+LOG_LEVEL=warning
+ADMIN_NAME=<your name>
+ADMIN_EMAIL=<your email>
+ADMIN_PASSWORD=<strong password>
+```
+After the first deploy the `.env` lives only on the server; edit it there or delete it and re-run to recreate from the secret.

@@ -1,0 +1,92 @@
+name: Deploy backend to StackCP
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/deploy-backend.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  # Tried in order; the first login the key works for is used.
+  HOSTS: "rt-sales-api.websitedemolink.xyz@ssh.us.stackcp.com rt-sales-api.websitedemolink.xyz@ssh.gb.stackcp.com api.rt-sales.websitedemolink.xyz@ssh.us.stackcp.com"
+  APP_DIR: app            # Laravel lives in ~/app (not web-reachable)
+  WEB_DIR: public_html    # only Laravel's public/ files go here
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install production dependencies
+        working-directory: backend
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress
+
+      - name: Set up SSH key
+        run: |
+          key='${{ secrets.SSH_KEY }}'
+          [ -n "$key" ] || { echo "::error::Repo secret SSH_KEY is missing."; exit 1; }
+          mkdir -p ~/.ssh && printf '%s\n' "$key" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+
+      - name: Find login and check the server
+        id: host
+        run: |
+          host=""
+          for h in $HOSTS; do
+            ssh-keyscan -p 22 "${h#*@}" >> ~/.ssh/known_hosts 2>/dev/null
+            err=$(ssh -i ~/.ssh/deploy -o BatchMode=yes -o ConnectTimeout=20 "$h" 'echo ok' 2>&1) && { host=$h; break; }
+            echo "::warning::$h -> $(echo "$err" | tail -1)"
+          done
+          [ -n "$host" ] || { echo "::error::SSH key not accepted for any API login. Tell Claude the subdomain name."; exit 1; }
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          info=$(ssh -i ~/.ssh/deploy -o BatchMode=yes "$host" 'echo "php=$(php -r "echo PHP_VERSION;" 2>&1) home=$(pwd) has_env=$([ -f ~/'"$APP_DIR"'/.env ] && echo yes || echo no) web=$(ls ~/'"$WEB_DIR"' 2>/dev/null | tr "\n" " ")"')
+          echo "::notice::$host $info"
+          echo "$info" | grep -q 'php=8\.[3-9]' || { echo "::error::Server PHP must be 8.3+. In StackCP set PHP version to 8.3 for this site."; exit 1; }
+
+      - name: Upload app
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          tar czf /tmp/app.tgz -C backend --exclude=.env --exclude=storage/logs/* --exclude=tests --exclude=node_modules .
+          $SSH "mkdir -p ~/$APP_DIR.new" && $SSH "tar xzf - -C ~/$APP_DIR.new" < /tmp/app.tgz
+          # keep server-only files between deploys
+          $SSH "cd ~ && if [ -d $APP_DIR ]; then
+                  [ -f $APP_DIR/.env ] && cp $APP_DIR/.env $APP_DIR.new/.env
+                  [ -d $APP_DIR/storage/app ] && cp -a $APP_DIR/storage/app/. $APP_DIR.new/storage/app/
+                  rm -rf $APP_DIR.old && mv $APP_DIR $APP_DIR.old
+                fi && mv $APP_DIR.new $APP_DIR && mkdir -p $APP_DIR/storage/logs $APP_DIR/storage/framework/{cache,sessions,views}"
+
+      - name: Create .env on first deploy
+        env:
+          API_ENV: ${{ secrets.API_ENV }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          if $SSH "[ -f ~/$APP_DIR/.env ]"; then echo "server .env already exists"; exit 0; fi
+          [ -n "$API_ENV" ] || { echo "::error::No .env on the server yet. Add the repo secret API_ENV (see README) and re-run."; exit 1; }
+          printf '%s\n' "$API_ENV" | $SSH "umask 077 && cat > ~/$APP_DIR/.env"
+          $SSH "cd ~/$APP_DIR && grep -q '^APP_KEY=base64' .env || php artisan key:generate --force"
+
+      - name: Publish public files
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          $SSH "cd ~ && mkdir -p $WEB_DIR && find $WEB_DIR -maxdepth 1 -type f \( -name 'index.html' -o -name 'default.html' \) -exec grep -li 'brand new' {} + | xargs -r rm -f
+                cp -a $APP_DIR/public/. $WEB_DIR/
+                sed -i \"s#__DIR__.'/../#'\$HOME/$APP_DIR/#g\" $WEB_DIR/index.php
+                grep -q \"$APP_DIR/vendor\" $WEB_DIR/index.php"
+
+      - name: Migrate and cache
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          out=$($SSH "cd ~/$APP_DIR && php artisan migrate --force 2>&1 && php artisan db:seed --class=SetupSeeder --force 2>&1 && php artisan optimize 2>&1") || { echo "::error::$(echo "$out" | tail -5 | tr '\n' ' ')"; exit 1; }
+          echo "::notice::$(echo "$out" | tail -3 | tr '\n' ' ')"
+          $SSH "rm -rf ~/$APP_DIR.old"
