@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Integration;
+use App\Models\Region;
+use App\Services\Zendesk\ZendeskClient;
+use App\Services\Zendesk\ZendeskImporter;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
+use RuntimeException;
+
+class IntegrationController extends Controller
+{
+    public function __construct(private ZendeskClient $zendesk, private ZendeskImporter $importer) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $this->admin($request);
+
+        return response()->json(Integration::with('region')->orderBy('id')->get()->map(fn ($i) => $this->present($i)));
+    }
+
+    /** Save the Zendesk account and its API client, then send the admin to Zendesk to approve access. */
+    public function store(Request $request): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate([
+            'subdomain' => ['required', 'string', 'max:80'],
+            'region' => ['required', Rule::exists('regions', 'code')],
+            'client_id' => ['required', 'string', 'max:200'],
+            'client_secret' => ['required', 'string', 'max:300'],
+        ]);
+
+        $subdomain = $this->cleanSubdomain($data['subdomain']);
+        abort_unless($subdomain, 422, 'Enter the Zendesk address, e.g. websitecruise.zendesk.com');
+
+        $integration = Integration::updateOrCreate(
+            ['provider' => 'zendesk', 'subdomain' => $subdomain],
+            [
+                'region_id' => Region::where('code', $data['region'])->value('id'),
+                'client_id' => trim($data['client_id']),
+                'client_secret' => trim($data['client_secret']),
+                'redirect_uri' => rtrim(config('app.frontend_url'), '/'),
+                'status' => 'pending',
+            ],
+        );
+
+        return response()->json([
+            'integration' => $this->present($integration->fresh('region')),
+            'authorize_url' => $this->zendesk->authorizeUrl($integration),
+        ]);
+    }
+
+    /** Zendesk sent the admin back with ?code=…&state=… */
+    public function callback(Request $request): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate(['code' => ['required', 'string', 'max:500'], 'state' => ['required', 'string', 'max:64']]);
+
+        $integration = Integration::where('oauth_state', $data['state'])->first();
+        abort_unless($integration, 422, 'This Zendesk approval link has expired. Click Connect again.');
+
+        try {
+            $this->zendesk->exchangeCode($integration, $data['code']);
+        } catch (RuntimeException $e) {
+            $integration->update(['status' => 'error', 'last_error' => $e->getMessage()]);
+            abort(422, $e->getMessage());
+        }
+
+        return response()->json($this->present($integration->fresh('region')));
+    }
+
+    /** Import the next batch of past chats. The dashboard keeps calling this until done. */
+    public function sync(Request $request, Integration $integration): JsonResponse
+    {
+        $this->admin($request);
+        @set_time_limit(120);
+
+        try {
+            $result = $this->importer->batch($integration);
+        } catch (RuntimeException $e) {
+            $integration->update(['last_error' => $e->getMessage()]);
+            Log::warning('Zendesk sync failed', ['integration' => $integration->id, 'error' => $e->getMessage()]);
+            abort(422, $e->getMessage());
+        }
+
+        return response()->json($result + ['integration' => $this->present($integration->fresh('region'))]);
+    }
+
+    /** Start the import again from the newest chat (keeps what's already stored). */
+    public function restart(Request $request, Integration $integration): JsonResponse
+    {
+        $this->admin($request);
+        $integration->update(['cursor' => null, 'import_done' => false]);
+
+        return response()->json($this->present($integration->fresh('region')));
+    }
+
+    public function update(Request $request, Integration $integration): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate([
+            'won_tags' => ['nullable', 'array', 'max:30'],
+            'won_tags.*' => ['string', 'max:60'],
+            'ebook_departments' => ['nullable', 'array', 'max:50'],
+            'ebook_departments.*' => ['string', 'max:120'],
+        ]);
+
+        $integration->update(array_filter([
+            'won_tags' => isset($data['won_tags']) ? array_values(array_unique(array_map('trim', $data['won_tags']))) : null,
+            'ebook_departments' => $data['ebook_departments'] ?? null,
+        ], fn ($v) => $v !== null));
+
+        if (isset($data['won_tags'])) {
+            $this->importer->reclassify($integration);
+        }
+
+        return response()->json($this->present($integration->fresh('region')));
+    }
+
+    public function destroy(Request $request, Integration $integration): JsonResponse
+    {
+        $this->admin($request);
+        $integration->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function present(Integration $i): array
+    {
+        $counts = $i->chats()->selectRaw('outcome, count(*) as n')->groupBy('outcome')->pluck('n', 'outcome');
+        $departments = $i->chats()->whereNotNull('department')->select('department')->selectRaw('count(*) as n')
+            ->groupBy('department')->orderByDesc('n')->limit(50)->pluck('n', 'department');
+        $tags = $i->chats()->latest('id')->limit(3000)->get(['tags'])->pluck('tags')->flatten()->filter()->countBy()->sortDesc()->take(40);
+
+        return [
+            'id' => $i->id,
+            'provider' => $i->provider,
+            'subdomain' => $i->subdomain,
+            'address' => $i->subdomain.'.zendesk.com',
+            'region' => $i->region->code,
+            'status' => $i->status,
+            'import_done' => $i->import_done,
+            'last_synced_at' => $i->last_synced_at?->toIso8601String(),
+            'last_error' => $i->last_error,
+            'redirect_uri' => $i->redirect_uri,
+            'won_tags' => $i->won_tags ?: Integration::DEFAULT_WON_TAGS,
+            'ebook_departments' => $i->ebook_departments ?? [],
+            'chats' => (int) $counts->sum(),
+            'won' => (int) ($counts['won'] ?? 0),
+            'lost' => (int) ($counts['lost'] ?? 0),
+            'unknown' => (int) ($counts['unknown'] ?? 0),
+            'departments' => $departments,
+            'top_tags' => $tags,
+        ];
+    }
+
+    /** "https://websitecruise.zendesk.com/" -> "websitecruise" */
+    private function cleanSubdomain(string $input): ?string
+    {
+        $host = strtolower(trim($input));
+        $host = preg_replace('#^https?://#', '', $host);
+        $host = explode('/', $host)[0];
+        $sub = str_ends_with($host, '.zendesk.com') ? substr($host, 0, -12) : $host;
+
+        return preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', $sub) ? $sub : null;
+    }
+
+    private function admin(Request $request): void
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Only admins can manage integrations.');
+    }
+}

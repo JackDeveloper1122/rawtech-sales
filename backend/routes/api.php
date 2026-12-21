@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\VisitorController;
 use Illuminate\Support\Facades\Route;
@@ -41,4 +42,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/settings/pricing-rules/{rule}', [SettingsController::class, 'updatePricingRule']);
     Route::post('/settings/reps', [SettingsController::class, 'storeRep']);
     Route::post('/settings/shortcuts', [SettingsController::class, 'saveShortcut']);
+
+    Route::get('/integrations', [IntegrationController::class, 'index']);
+    Route::post('/integrations/zendesk', [IntegrationController::class, 'store']);
+    Route::post('/integrations/zendesk/callback', [IntegrationController::class, 'callback']);
+    Route::post('/integrations/{integration}/sync', [IntegrationController::class, 'sync']);
+    Route::post('/integrations/{integration}/restart', [IntegrationController::class, 'restart']);
+    Route::put('/integrations/{integration}', [IntegrationController::class, 'update']);
+    Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy']);
 });
