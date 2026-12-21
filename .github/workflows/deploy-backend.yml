@@ -115,3 +115,11 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)
           echo "::notice::Health check /up -> $code"
           [ "$code" = 200 ]
+
+      - name: Diagnose on failure
+        if: failure()
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          r=$($SSH 'cd ~/public_html && ls -la | tr "\n" ";" ; echo; head -c 300 index.php | tr "\n" " "; echo; REQUEST_URI=/up REQUEST_METHOD=GET SCRIPT_NAME=/index.php php index.php 2>&1 | head -c 600 | tr "\n" " "; echo; tail -n 20 ~/app/storage/logs/*.log 2>/dev/null | head -c 1500 | tr "\n" " "' 2>&1)
+          echo "$r" | while IFS= read -r line; do echo "::warning::$line"; done
+          for i in 1 2 3; do echo "::warning::curl try $i: $(curl -s -o /dev/null -w '%{http_code} %{time_total}s' https://rt-sales-api.websitedemolink.xyz/up)"; sleep 10; done
