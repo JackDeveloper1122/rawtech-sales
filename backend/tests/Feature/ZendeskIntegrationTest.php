@@ -13,7 +13,7 @@ class ZendeskIntegrationTest extends ApiTestCase
         $this->asAdmin();
         $res = $this->postJson('/api/integrations/zendesk', [
             'subdomain' => 'https://websitecruise.zendesk.com/', 'region' => 'UK',
-            'client_id' => 'cid-123', 'client_secret' => 'secret-xyz',
+            'client_id' => 'cid-123', 'client_secret' => 'secret-xyz', 'category' => 'mixed',
         ])->assertOk();
 
         $url = $res->json('authorize_url');
@@ -93,6 +93,16 @@ class ZendeskIntegrationTest extends ApiTestCase
 
         $c1 = $integration->chats()->where('zendesk_id', 'c1')->first();
         $this->assertSame(['visitor', 'agent'], array_column($c1->transcript, 'author'));
+
+        // A website-only account trains the website brain whatever the department.
+        $this->putJson("/api/integrations/{$integration->id}", ['category' => 'website'])->assertOk()->assertJsonPath('category', 'website');
+        $this->assertSame('website', $integration->fresh()->categoryFor('PageCraft E-books'));
+
+        // A mixed account uses the per-department choice.
+        $this->putJson("/api/integrations/{$integration->id}", ['category' => 'mixed', 'department_categories' => ['PageCraft E-books' => 'ebook']])
+            ->assertOk()->assertJsonPath('department_categories.PageCraft E-books', 'ebook');
+        $this->assertSame('ebook', $integration->fresh()->categoryFor('PageCraft E-books'));
+        $this->assertNull($integration->fresh()->categoryFor('Unknown dept'));
 
         // Change what counts as sold: now nothing is won.
         $this->putJson("/api/integrations/{$integration->id}", ['won_tags' => ['paid']])

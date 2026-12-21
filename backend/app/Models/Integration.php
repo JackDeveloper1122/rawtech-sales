@@ -23,6 +23,7 @@ class Integration extends Model
             'refresh_token' => 'encrypted',
             'won_tags' => 'array',
             'ebook_departments' => 'array',
+            'department_categories' => 'array',
             'import_done' => 'boolean',
             'last_synced_at' => 'datetime',
         ];
@@ -36,6 +37,17 @@ class Integration extends Model
     public function chats(): HasMany
     {
         return $this->hasMany(ZendeskChat::class);
+    }
+
+    /** Category a chat from this department trains: ebook, website, or null (skip / not set). */
+    public function categoryFor(?string $department): ?string
+    {
+        if ($this->category !== 'mixed') {
+            return $this->category;
+        }
+        $c = ($this->department_categories ?? [])[$department ?? ''] ?? null;
+
+        return in_array($c, ['ebook', 'website'], true) ? $c : null;
     }
 
     public function baseUrl(): string

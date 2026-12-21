@@ -15,7 +15,8 @@ export interface ZendeskConnection {
   last_error: string | null;
   redirect_uri: string;
   won_tags: string[];
-  ebook_departments: string[];
+  category: 'ebook' | 'website' | 'mixed';
+  department_categories: Record<string, 'ebook' | 'website' | 'skip'>;
   chats: number;
   won: number;
   lost: number;
@@ -50,6 +51,7 @@ export default function ZendeskTab({ notice }: { notice?: string | null }) {
 function ConnectForm({ onCancel }: { onCancel: () => void }) {
   const [address, setAddress] = useState('');
   const [region, setRegion] = useState<Region>('UK');
+  const [category, setCategory] = useState<ZendeskConnection['category']>('website');
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +63,7 @@ function ConnectForm({ onCancel }: { onCancel: () => void }) {
     setError(null);
     try {
       const res = await api<{ authorize_url: string }>('/integrations/zendesk', {
-        body: { subdomain: address, region, client_id: clientId, client_secret: secret },
+        body: { subdomain: address, region, category, client_id: clientId, client_secret: secret },
       });
       window.location.assign(res.authorize_url); // Zendesk asks you to Allow, then sends you back here
     } catch (err) {
@@ -77,6 +79,12 @@ function ConnectForm({ onCancel }: { onCancel: () => void }) {
       <label htmlFor="zd-region">Region</label>
       <select id="zd-region" className="field" value={region} onChange={(e) => setRegion(e.target.value as Region)}>
         <option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option>
+      </select>
+      <label htmlFor="zd-cat">This account is for</label>
+      <select id="zd-cat" className="field" value={category} onChange={(e) => setCategory(e.target.value as ZendeskConnection['category'])}>
+        <option value="website">Website brands</option>
+        <option value="ebook">E-book brands</option>
+        <option value="mixed">Both (I’ll pick per department)</option>
       </select>
       <label htmlFor="zd-id">Client ID</label>
       <input id="zd-id" className="field" autoComplete="off" spellCheck={false} value={clientId} onChange={(e) => setClientId(e.target.value)} required />
@@ -140,10 +148,9 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
     }
   };
 
-  const toggleDept = async (d: string) => {
-    const next = c.ebook_departments.includes(d) ? c.ebook_departments.filter((x) => x !== d) : [...c.ebook_departments, d];
+  const update = async (body: Record<string, unknown>) => {
     try {
-      await api(`/integrations/${c.id}`, { method: 'PUT', body: { ebook_departments: next } });
+      await api(`/integrations/${c.id}`, { method: 'PUT', body });
       await reload();
     } catch (err) {
       setError(errorText(err));
@@ -212,19 +219,29 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
             )}
           </div>
 
-          {Object.keys(c.departments).length > 0 && (
-            <div className="zd-card__block">
-              <b>Which departments are e-book?</b>
+          <div className="zd-card__block">
+            <label htmlFor={`cat-${c.id}`}><b>This account trains</b></label>
+            <select id={`cat-${c.id}`} className="field" style={{ maxWidth: 320 }} value={c.category} onChange={(e) => { void update({ category: e.target.value }); }}>
+              <option value="website">The website agent</option>
+              <option value="ebook">The e-book agent</option>
+              <option value="mixed">Both, by department</option>
+            </select>
+            {c.category === 'mixed' && Object.keys(c.departments).length > 0 && (
               <div className="zd-depts">
                 {Object.entries(c.departments).map(([d, n]) => (
-                  <label key={d} className="check-row">
-                    <input type="checkbox" checked={c.ebook_departments.includes(d)} onChange={() => { void toggleDept(d); }} style={{ width: 16, height: 16 }} />
-                    {d} <span className="faint">({n} chats)</span>
+                  <label key={d} className="zd-dept">
+                    <span>{d} <span className="faint">({n})</span></span>
+                    <select className="field" value={c.department_categories[d] ?? 'skip'} onChange={(e) => { void update({ department_categories: { [d]: e.target.value } }); }} aria-label={`Category for ${d}`}>
+                      <option value="website">Website</option>
+                      <option value="ebook">E-book</option>
+                      <option value="skip">Skip</option>
+                    </select>
                   </label>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+            {c.category === 'mixed' && Object.keys(c.departments).length === 0 && <span className="muted">No departments found in the imported chats.</span>}
+          </div>
         </>
       )}
     </div>

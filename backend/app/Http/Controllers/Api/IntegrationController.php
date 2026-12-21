@@ -33,6 +33,7 @@ class IntegrationController extends Controller
             'region' => ['required', Rule::exists('regions', 'code')],
             'client_id' => ['required', 'string', 'max:200'],
             'client_secret' => ['required', 'string', 'max:300'],
+            'category' => ['nullable', 'in:ebook,website,mixed'],
         ]);
 
         $subdomain = $this->cleanSubdomain($data['subdomain']);
@@ -46,6 +47,7 @@ class IntegrationController extends Controller
                 'client_secret' => trim($data['client_secret']),
                 'redirect_uri' => rtrim(config('app.frontend_url'), '/'),
                 'status' => 'pending',
+                'category' => $data['category'] ?? 'mixed',
             ],
         );
 
@@ -106,13 +108,17 @@ class IntegrationController extends Controller
         $data = $request->validate([
             'won_tags' => ['nullable', 'array', 'max:30'],
             'won_tags.*' => ['string', 'max:60'],
-            'ebook_departments' => ['nullable', 'array', 'max:50'],
-            'ebook_departments.*' => ['string', 'max:120'],
+            'category' => ['nullable', 'in:ebook,website,mixed'],
+            'department_categories' => ['nullable', 'array', 'max:100'],
+            'department_categories.*' => ['in:ebook,website,skip'],
         ]);
 
         $integration->update(array_filter([
             'won_tags' => isset($data['won_tags']) ? array_values(array_unique(array_map('trim', $data['won_tags']))) : null,
-            'ebook_departments' => $data['ebook_departments'] ?? null,
+            'category' => $data['category'] ?? null,
+            'department_categories' => isset($data['department_categories'])
+                ? array_merge($integration->department_categories ?? [], $data['department_categories'])
+                : null,
         ], fn ($v) => $v !== null));
 
         if (isset($data['won_tags'])) {
@@ -149,7 +155,8 @@ class IntegrationController extends Controller
             'last_error' => $i->last_error,
             'redirect_uri' => $i->redirect_uri,
             'won_tags' => $i->won_tags ?: Integration::DEFAULT_WON_TAGS,
-            'ebook_departments' => $i->ebook_departments ?? [],
+            'category' => $i->category,
+            'department_categories' => (object) ($i->department_categories ?? []),
             'chats' => (int) $counts->sum(),
             'won' => (int) ($counts['won'] ?? 0),
             'lost' => (int) ($counts['lost'] ?? 0),
