@@ -65,8 +65,9 @@ class SetupSeeder extends Seeder
             Shortcut::updateOrCreate(['trigger' => $trigger], ['body' => $body]);
         }
 
+        // First admin. Only created once; later password changes happen in the app.
         if (env('ADMIN_EMAIL') && env('ADMIN_PASSWORD')) {
-            User::updateOrCreate(['email' => env('ADMIN_EMAIL')], [
+            User::firstOrCreate(['email' => env('ADMIN_EMAIL')], [
                 'name' => env('ADMIN_NAME', 'Admin'),
                 'pseudo_name' => env('ADMIN_NAME', 'Admin'),
                 'password' => env('ADMIN_PASSWORD'),

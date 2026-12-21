@@ -19,6 +19,11 @@ class DemoSeeder extends Seeder
 {
     public function run(): void
     {
+        // On a server, seed the sample data only once.
+        if (app()->isProduction() && Brand::where('public_key', 'pagecraft-uk')->exists()) {
+            return;
+        }
+
         $region = Region::all()->keyBy('code');
         $cat = Category::all()->keyBy('slug');
 

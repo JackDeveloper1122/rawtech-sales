@@ -67,14 +67,29 @@ jobs:
                 fi && mv $APP_DIR.new $APP_DIR && mkdir -p $APP_DIR/storage/logs $APP_DIR/storage/framework/{cache,sessions,views}"
 
       - name: Create .env on first deploy
-        env:
-          API_ENV: ${{ secrets.API_ENV }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          $SSH "php -m | grep -qi pdo_sqlite" || { echo "::error::pdo_sqlite is not enabled on the server PHP."; exit 1; }
+          # Database file lives outside ~/app so deploys never touch it.
+          $SSH "mkdir -p ~/data && touch ~/data/database.sqlite && chmod 600 ~/data/database.sqlite"
           if $SSH "[ -f ~/$APP_DIR/.env ]"; then echo "server .env already exists"; exit 0; fi
-          [ -n "$API_ENV" ] || { echo "::error::No .env on the server yet. Add the repo secret API_ENV (see README) and re-run."; exit 1; }
-          printf '%s\n' "$API_ENV" | $SSH "umask 077 && cat > ~/$APP_DIR/.env"
-          $SSH "cd ~/$APP_DIR && grep -q '^APP_KEY=base64' .env || php artisan key:generate --force"
+          $SSH "umask 077 && cat > ~/$APP_DIR/.env" <<ENV
+          APP_NAME="Rawtech Sales"
+          APP_ENV=production
+          APP_DEBUG=false
+          APP_KEY=
+          APP_URL=https://rt-sales-api.websitedemolink.xyz
+          FRONTEND_URL=https://rt-sales.websitedemolink.xyz
+          CORS_ORIGINS=https://rt-sales.websitedemolink.xyz,http://localhost:5173
+          DB_CONNECTION=sqlite
+          DB_DATABASE=__HOME__/data/database.sqlite
+          SESSION_DRIVER=database
+          CACHE_STORE=database
+          QUEUE_CONNECTION=database
+          LOG_CHANNEL=daily
+          LOG_LEVEL=warning
+          ENV
+          $SSH "cd ~/$APP_DIR && sed -i 's/^ *//; s#__HOME__#'\$HOME'#' .env && php artisan key:generate --force"
 
       - name: Publish public files
         run: |
@@ -85,8 +100,17 @@ jobs:
                 grep -q \"$APP_DIR/vendor\" $WEB_DIR/index.php"
 
       - name: Migrate and cache
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
-          out=$($SSH "cd ~/$APP_DIR && php artisan migrate --force 2>&1 && php artisan db:seed --class=SetupSeeder --force 2>&1 && php artisan optimize 2>&1") || { echo "::error::$(echo "$out" | tail -5 | tr '\n' ' ')"; exit 1; }
-          echo "::notice::$(echo "$out" | tail -3 | tr '\n' ' ')"
+          out=$($SSH "cd ~/$APP_DIR && php artisan migrate --force 2>&1 && php artisan optimize 2>&1") || { echo "::error::$(echo "$out" | tail -5 | tr '\n' ' ')"; exit 1; }
+          echo "::notice::$(echo "$out" | grep -E 'DONE|Nothing|INFO' | tail -3 | tr '\n' ' ')"
+          # Admin login comes from repo secrets, sent over stdin so it never lands in a file or the logs.
+          [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || { echo "::error::Add repo secrets ADMIN_EMAIL and ADMIN_PASSWORD, then re-run."; exit 1; }
+          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=DemoSeeder --force >/dev/null && echo seeded'
           $SSH "rm -rf ~/$APP_DIR.old"
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)
+          echo "::notice::Health check /up -> $code"
+          [ "$code" = 200 ]
