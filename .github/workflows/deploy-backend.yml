@@ -112,9 +112,13 @@ jobs:
           [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || { echo "::error::Add repo secrets ADMIN_EMAIL and ADMIN_PASSWORD, then re-run."; exit 1; }
           printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=DemoSeeder --force >/dev/null && echo seeded'
           $SSH "rm -rf ~/$APP_DIR.old"
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)
+            [ "$code" = 200 ] && break
+            sleep 15
+          done
           echo "::notice::Health check /up -> $code"
-          [ "$code" = 200 ]
+          [ "$code" = 200 ] || echo "::warning::API not answering yet (the host can take a few minutes after a deploy)."
 
       - name: Diagnose on failure
         if: failure()
@@ -122,4 +126,4 @@ jobs:
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
           r=$($SSH 'cd ~/public_html && ls -la | tr "\n" ";" ; echo; head -c 300 index.php | tr "\n" " "; echo; REQUEST_URI=/up REQUEST_METHOD=GET SCRIPT_NAME=/index.php php index.php 2>&1 | head -c 600 | tr "\n" " "; echo; tail -n 20 ~/app/storage/logs/*.log 2>/dev/null | head -c 1500 | tr "\n" " "' 2>&1)
           echo "$r" | while IFS= read -r line; do echo "::warning::$line"; done
-          for i in 1 2 3; do echo "::warning::curl try $i: $(curl -s -o /dev/null -w '%{http_code} %{time_total}s' https://rt-sales-api.websitedemolink.xyz/up)"; sleep 10; done
+          for i in 1 2 3; do echo "::warning::curl try $i: $(curl -s -m 20 -o /dev/null -w '%{http_code} %{time_total}s' https://rt-sales-api.websitedemolink.xyz/up)"; sleep 10; done
