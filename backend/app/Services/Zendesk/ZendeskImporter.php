@@ -7,63 +7,133 @@ use App\Models\ZendeskChat;
 use Illuminate\Support\Carbon;
 
 /**
- * Pulls past chats in small batches (one search page per call) so it works on shared hosting
- * without a queue worker. The dashboard calls sync repeatedly until `done`.
+ * Pulls past chats in small batches so it works on shared hosting without a queue worker.
+ * The dashboard calls batch() repeatedly until `done`.
+ *
+ * Zendesk caps each search at 10,000 results, so we walk backwards through time in date windows
+ * (30 days by default, smaller if a window holds more than 10,000 chats).
  */
 class ZendeskImporter
 {
+    private const WINDOW_DAYS = 30;
+    private const STOP_AFTER_EMPTY_WINDOWS = 6;   // 6 empty months in a row = reached the start of the account
+    private const TIME_BUDGET_SECONDS = 20;       // per request, to stay well under hosting timeouts
+
     public function __construct(private ZendeskClient $client) {}
 
-    /** @return array{imported:int, done:bool, total:int} */
+    /** @return array{imported:int, done:bool, total:int, window:?string} */
     public function batch(Integration $integration): array
     {
         if ($integration->status !== 'connected') {
             throw new \RuntimeException('Connect Zendesk first.');
         }
 
-        $page = $this->client->searchPage($integration, $integration->cursor);
+        $state = $this->state($integration);
+        $started = microtime(true);
         $imported = 0;
+        $done = false;
 
-        foreach (array_chunk($page['ids'], 50) as $ids) {
-            foreach ($this->client->chats($integration, $ids) as $chat) {
-                if ($this->store($integration, $chat)) {
-                    $imported++;
+        while (microtime(true) - $started < self::TIME_BUDGET_SECONDS) {
+            $from = Carbon::parse($state['to'])->subDays($state['days'])->toDateString();
+            $page = $this->client->searchWindow($integration, $from, $state['to'], $state['next']);
+
+            // Too many chats in this window for one search: shrink it and try again.
+            if ($state['next'] === null && $page['count'] > 10000 && $state['days'] > 1) {
+                $state['days'] = max(1, intdiv($state['days'], 2));
+                continue;
+            }
+
+            foreach (array_chunk($page['ids'], 50) as $ids) {
+                foreach ($this->client->chats($integration, $ids) as $chat) {
+                    if ($this->store($integration, $chat)) {
+                        $imported++;
+                    }
                 }
+            }
+
+            if ($page['next']) {
+                $state['next'] = $page['next'];
+                continue;
+            }
+
+            // Window finished: step back in time.
+            $state['empty'] = $page['count'] === 0 && $page['ids'] === [] ? $state['empty'] + 1 : 0;
+            $state['to'] = $from;
+            $state['next'] = null;
+            $state['days'] = self::WINDOW_DAYS;
+
+            if ($state['empty'] >= self::STOP_AFTER_EMPTY_WINDOWS || $from < '2010-01-01') {
+                $done = true;
+                break;
             }
         }
 
-        $done = $page['next'] === null || $page['ids'] === [];
         $integration->update([
-            'cursor' => $done ? null : $page['next'],
+            'cursor' => $done ? null : json_encode($state),
             'import_done' => $done,
             'last_synced_at' => now(),
             'last_error' => null,
         ]);
 
-        return ['imported' => $imported, 'done' => $done, 'total' => $integration->chats()->count()];
+        return [
+            'imported' => $imported,
+            'done' => $done,
+            'total' => $integration->chats()->count(),
+            'window' => $done ? null : $state['to'],
+        ];
     }
 
-    /** Re-tag every stored chat after the won tags change. */
+    /** Re-read every stored chat (authors, outcome) without downloading again. */
     public function reclassify(Integration $integration): void
     {
-        $integration->chats()->chunkById(500, function ($chats) use ($integration) {
+        $integration->chats()->chunkById(300, function ($chats) use ($integration) {
             foreach ($chats as $c) {
-                $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [])]);
+                $raw = $c->raw ? json_decode($c->raw, true) : null;
+                if (is_array($raw)) {
+                    $c->update($this->fields($integration, $raw));
+                } else {
+                    $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [])]);
+                }
             }
         });
+    }
+
+    /** Where the import resumes: date window end, page link, window size, empty windows seen. */
+    private function state(Integration $integration): array
+    {
+        $saved = $integration->cursor ? json_decode($integration->cursor, true) : null;
+        if (is_array($saved) && isset($saved['to'])) {
+            return $saved + ['next' => null, 'days' => self::WINDOW_DAYS, 'empty' => 0];
+        }
+
+        // Fresh start, or "check for new chats": begin from tomorrow so today is included.
+        return ['to' => now()->addDay()->toDateString(), 'next' => null, 'days' => self::WINDOW_DAYS, 'empty' => 0];
     }
 
     private function store(Integration $integration, array $chat): bool
     {
         $id = (string) ($chat['id'] ?? '');
-        if ($id === '' || ($chat['type'] ?? 'chat') !== 'chat') {
+        if ($id === '' || ($chat['type'] ?? 'chat') === 'offline_msg') {
             return false;
         }
 
+        ZendeskChat::updateOrCreate(
+            ['integration_id' => $integration->id, 'zendesk_id' => $id],
+            $this->fields($integration, $chat) + ['raw' => json_encode($chat)],
+        );
+
+        return true;
+    }
+
+    private function fields(Integration $integration, array $chat): array
+    {
+        $agents = array_map(fn ($n) => mb_strtolower(trim((string) $n)), $chat['agent_names'] ?? []);
+        $visitorName = mb_strtolower(trim((string) ($chat['visitor']['name'] ?? '')));
+
         $transcript = collect($chat['history'] ?? [])
-            ->filter(fn ($h) => ($h['type'] ?? '') === 'chat.msg' && trim((string) ($h['msg'] ?? '')) !== '')
+            ->filter(fn ($h) => is_array($h) && in_array($h['type'] ?? 'chat.msg', ['chat.msg', 'chat'], true) && trim((string) ($h['msg'] ?? '')) !== '')
             ->map(fn ($h) => [
-                'author' => str_starts_with((string) ($h['nick'] ?? ''), 'agent:') ? 'agent' : 'visitor',
+                'author' => $this->isAgent($h, $agents, $visitorName) ? 'agent' : 'visitor',
                 'name' => $h['name'] ?? null,
                 'text' => (string) $h['msg'],
                 'at' => $h['timestamp'] ?? null,
@@ -71,26 +141,37 @@ class ZendeskImporter
 
         $tags = array_values(array_map('strval', $chat['tags'] ?? []));
 
-        ZendeskChat::updateOrCreate(
-            ['integration_id' => $integration->id, 'zendesk_id' => $id],
-            [
-                'type' => 'chat',
-                'department' => $chat['department_name'] ?? null,
-                'visitor_name' => $chat['visitor']['name'] ?? null,
-                'visitor_email' => $chat['visitor']['email'] ?? null,
-                'agent_names' => $chat['agent_names'] ?? [],
-                'tags' => $tags,
-                'transcript' => $transcript,
-                'message_count' => count($transcript),
-                'outcome' => $this->outcome($integration, $tags, $transcript),
-                'started_at' => isset($chat['timestamp']) ? Carbon::parse($chat['timestamp']) : null,
-            ],
-        );
-
-        return true;
+        return [
+            'type' => (string) ($chat['type'] ?? 'chat'),
+            'department' => $chat['department_name'] ?? null,
+            'visitor_name' => $chat['visitor']['name'] ?? null,
+            'visitor_email' => $chat['visitor']['email'] ?? null,
+            'agent_names' => $chat['agent_names'] ?? [],
+            'tags' => $tags,
+            'transcript' => $transcript,
+            'message_count' => count($transcript),
+            'agent_message_count' => collect($transcript)->where('author', 'agent')->count(),
+            'outcome' => $this->outcome($integration, $tags, $transcript),
+            'started_at' => isset($chat['timestamp']) ? Carbon::parse($chat['timestamp']) : null,
+        ];
     }
 
-    /** Won if a "sold" tag is present; lost if the visitor got replies but nothing sold; unknown if no agent ever replied. */
+    /** A message is from a rep if Zendesk marks it as an agent, or the sender is one of the chat's agents. */
+    private function isAgent(array $h, array $agents, string $visitorName): bool
+    {
+        $nick = mb_strtolower((string) ($h['nick'] ?? ''));
+        if (str_starts_with($nick, 'agent:')) {
+            return true;
+        }
+        if (str_starts_with($nick, 'visitor')) {
+            return false;
+        }
+        $name = mb_strtolower(trim((string) ($h['name'] ?? '')));
+
+        return $name !== '' && in_array($name, $agents, true) && $name !== $visitorName;
+    }
+
+    /** Won if a "sold" tag is present; lost if a rep replied but nothing sold; unknown if no rep ever replied. */
     private function outcome(Integration $integration, array $tags, array $transcript): string
     {
         $lower = array_map('strtolower', $tags);

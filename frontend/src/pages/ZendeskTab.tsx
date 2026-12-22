@@ -23,6 +23,13 @@ export interface ZendeskConnection {
   unknown: number;
   departments: Record<string, number>;
   top_tags: Record<string, number>;
+  check: {
+    messages: number;
+    rep_messages: number;
+    chats_with_messages: number;
+    chats_with_raw: number;
+    sample: null | { chat_fields: string[]; history_items: number; history_types: Record<string, number>; history_fields: string[]; nick_prefixes: Record<string, number>; agent_names_count: number };
+  };
 }
 
 const errorText = (e: unknown) => {
@@ -121,9 +128,9 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
     try {
       // Each call imports one page; keep going until Zendesk has no more.
       for (let i = 0; i < 2000 && !stop.current; i++) {
-        const res = await api<{ imported: number; done: boolean; total: number }>(`/integrations/${c.id}/sync`, { method: 'POST', body: {} });
+        const res = await api<{ imported: number; done: boolean; total: number; window: string | null }>(`/integrations/${c.id}/sync`, { method: 'POST', body: {} });
         imported += res.imported;
-        setProgress(`Imported ${imported} this run · ${res.total} stored`);
+        setProgress(`Imported ${imported} this run · ${res.total} stored${res.window ? ` · now at ${new Date(res.window).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}`);
         if (res.done) break;
       }
     } catch (err) {
@@ -132,6 +139,13 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
       setSyncing(false);
       await reload();
     }
+  };
+
+  const startOver = async () => {
+    if (!window.confirm('Re-download every chat from Zendesk? Chats already stored are updated, not duplicated.')) return;
+    await api(`/integrations/${c.id}/restart`, { method: 'POST', body: {} }).catch((err) => setError(errorText(err)));
+    await reload();
+    await importAll();
   };
 
   const reconnect = async () => {
@@ -181,6 +195,7 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
           {c.status === 'connected' && (syncing
             ? <button type="button" className="btn" onClick={() => { stop.current = true; }}>Pause import</button>
             : <button type="button" className="btn btn--dark" onClick={() => { void importAll(); }}>{c.chats ? (c.import_done ? 'Check for new chats' : 'Continue import') : 'Import chats'}</button>)}
+          {c.status === 'connected' && !syncing && c.chats > 0 && <button type="button" className="btn" onClick={() => { void startOver(); }}>Re-import all</button>}
           {c.status !== 'connected' && <button type="button" className="btn" onClick={() => { void reconnect(); }}>Reconnect</button>}
           <button type="button" className="btn" onClick={() => { void remove(); }}>Disconnect</button>
         </div>
@@ -197,9 +212,29 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
         <div className="stat"><div className="stat__value">{c.chats}</div><div className="stat__label">Chats imported</div></div>
         <div className="stat"><div className="stat__value tone-won">{c.won}</div><div className="stat__label">Won</div></div>
         <div className="stat"><div className="stat__value">{c.lost}</div><div className="stat__label">Replied, not won</div></div>
-        <div className="stat"><div className="stat__value">{c.unknown}</div><div className="stat__label">No reply</div></div>
+        <div className="stat"><div className="stat__value">{c.unknown}</div><div className="stat__label">No rep reply</div></div>
         <div className="stat"><div className="stat__value" style={{ fontSize: 15 }}>{c.last_synced_at ? `${since(c.last_synced_at)}` : 'Never'}</div><div className="stat__label">Last import</div></div>
       </div>
+
+      {c.chats > 0 && (
+        <details className="zd-check">
+          <summary>Data check</summary>
+          <div className="zd-check__grid">
+            <span>Messages stored</span><b>{c.check.messages}</b>
+            <span>From reps</span><b>{c.check.rep_messages}</b>
+            <span>Chats with messages</span><b>{c.check.chats_with_messages} of {c.chats}</b>
+            <span>Chats with full Zendesk data</span><b>{c.check.chats_with_raw} of {c.chats}</b>
+            {c.check.sample && (
+              <>
+                <span>Chat fields</span><code>{c.check.sample.chat_fields.join(', ')}</code>
+                <span>Message types</span><code>{JSON.stringify(c.check.sample.history_types)}</code>
+                <span>Message fields</span><code>{c.check.sample.history_fields.join(', ')}</code>
+                <span>Senders</span><code>{JSON.stringify(c.check.sample.nick_prefixes)} · {c.check.sample.agent_names_count} agent names</code>
+              </>
+            )}
+          </div>
+        </details>
+      )}
 
       {c.chats > 0 && (
         <>

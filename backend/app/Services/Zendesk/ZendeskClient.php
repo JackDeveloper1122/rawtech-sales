@@ -53,10 +53,13 @@ class ZendeskClient
         ]);
     }
 
-    /** One page of chat search results: ['ids' => [...], 'next' => ?string]. */
-    public function searchPage(Integration $integration, ?string $nextUrl): array
+    /**
+     * One page of chats inside a date window: ['ids' => [...], 'next' => ?string, 'count' => int].
+     * Zendesk caps each search at 10,000 results, so the importer walks back through time in windows.
+     */
+    public function searchWindow(Integration $integration, string $from, string $to, ?string $nextUrl = null): array
     {
-        $url = $nextUrl ?: $integration->baseUrl().'/api/v2/chat/chats/search?'.http_build_query(['q' => 'type:chat']);
+        $url = $nextUrl ?: $integration->baseUrl().'/api/v2/chat/chats/search?'.http_build_query(['q' => "timestamp:[{$from} TO {$to}]"]);
         $this->guardUrl($integration, $url);
 
         $res = $this->http($integration)->get($url);
@@ -65,6 +68,7 @@ class ZendeskClient
         return [
             'ids' => collect($res->json('results', []))->pluck('id')->filter()->values()->all(),
             'next' => $res->json('next_url') ?: null,
+            'count' => (int) $res->json('count', 0),
         ];
     }
 

@@ -141,6 +141,7 @@ class IntegrationController extends Controller
         $counts = $i->chats()->selectRaw('outcome, count(*) as n')->groupBy('outcome')->pluck('n', 'outcome');
         $departments = $i->chats()->whereNotNull('department')->select('department')->selectRaw('count(*) as n')
             ->groupBy('department')->orderByDesc('n')->limit(50)->pluck('n', 'department');
+        $msgs = $i->chats()->selectRaw('count(*) as chats, sum(message_count) as messages, sum(agent_message_count) as rep_messages, sum(case when message_count > 0 then 1 else 0 end) as with_messages, sum(case when raw is not null then 1 else 0 end) as with_raw')->first();
         $tags = $i->chats()->latest('id')->limit(3000)->get(['tags'])->pluck('tags')->flatten()->filter()->countBy()->sortDesc()->take(40);
 
         return [
@@ -163,6 +164,33 @@ class IntegrationController extends Controller
             'unknown' => (int) ($counts['unknown'] ?? 0),
             'departments' => $departments,
             'top_tags' => $tags,
+            'check' => [
+                'messages' => (int) $msgs->messages,
+                'rep_messages' => (int) $msgs->rep_messages,
+                'chats_with_messages' => (int) $msgs->with_messages,
+                'chats_with_raw' => (int) $msgs->with_raw,
+                'sample' => $this->sampleShape($i),
+            ],
+        ];
+    }
+
+    /** Field names (never message text) of one stored chat, so problems with Zendesk's data can be diagnosed. */
+    private function sampleShape(Integration $i): ?array
+    {
+        $raw = $i->chats()->whereNotNull('raw')->latest('id')->value('raw');
+        $chat = $raw ? json_decode($raw, true) : null;
+        if (! is_array($chat)) {
+            return null;
+        }
+        $history = is_array($chat['history'] ?? null) ? $chat['history'] : [];
+
+        return [
+            'chat_fields' => array_keys($chat),
+            'history_items' => count($history),
+            'history_types' => collect($history)->pluck('type')->filter()->countBy()->all(),
+            'history_fields' => collect($history)->flatMap(fn ($h) => is_array($h) ? array_keys($h) : [])->unique()->values()->all(),
+            'nick_prefixes' => collect($history)->pluck('nick')->filter()->map(fn ($n) => explode(':', (string) $n)[0])->countBy()->all(),
+            'agent_names_count' => count($chat['agent_names'] ?? []),
         ];
     }
 

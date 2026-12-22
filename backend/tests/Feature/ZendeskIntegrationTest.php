@@ -56,43 +56,57 @@ class ZendeskIntegrationTest extends ApiTestCase
         $this->postJson('/api/integrations/zendesk', ['subdomain' => 'x', 'region' => 'UK', 'client_id' => 'a', 'client_secret' => 'b'])->assertForbidden();
     }
 
-    public function test_import_pulls_chats_in_batches_and_tags_won_and_lost(): void
+    public function test_import_walks_back_in_date_windows_and_tags_won_and_lost(): void
     {
         $integration = $this->connect();
-        $base = 'https://websitecruise.zendesk.com/api/v2/chat';
         $msg = fn ($nick, $name, $text) => ['type' => 'chat.msg', 'nick' => $nick, 'name' => $name, 'msg' => $text, 'timestamp' => '2026-11-01T10:00:00Z'];
+        $docs = [
+            'c1' => ['id' => 'c1', 'type' => 'chat', 'department_name' => 'PageCraft E-books', 'tags' => ['Sale', 'ebook'],
+                'visitor' => ['name' => 'Ann', 'email' => 'ann@x.com'], 'agent_names' => ['Harry'], 'timestamp' => '2026-11-01T10:00:00Z',
+                'history' => [$msg('visitor:1', 'Ann', 'can you write my ebook?'), $msg('agent:9', 'Harry', 'yes! what is it about?'), ['type' => 'chat.memberjoin']]],
+            // No nick: rep found by name from agent_names
+            'c2' => ['id' => 'c2', 'type' => 'chat', 'department_name' => 'PageCraft E-books', 'tags' => [], 'agent_names' => ['Grace'],
+                'visitor' => ['name' => 'Bob'], 'history' => [['type' => 'chat.msg', 'name' => 'Bob', 'msg' => 'how much?'], ['type' => 'chat.msg', 'name' => 'Grace', 'msg' => '£399']]],
+            'c3' => ['id' => 'c3', 'type' => 'chat', 'history' => [$msg('visitor:3', 'Cy', 'hello?')]],
+            'o1' => ['id' => 'o1', 'type' => 'offline_msg'],
+        ];
 
-        Http::fake([
-            'websitecruise.zendesk.com/api/v2/chat/chats/search?q=type%3Achat' => Http::response([
-                'results' => [['id' => 'c1'], ['id' => 'c2']], 'next_url' => "$base/chats/search?q=type%3Achat&cursor=p2",
-            ]),
-            'websitecruise.zendesk.com/api/v2/chat/chats/search?q=type%3Achat&cursor=p2' => Http::response([
-                'results' => [['id' => 'c3']], 'next_url' => null,
-            ]),
-            'websitecruise.zendesk.com/api/v2/chat/chats?ids=c1%2Cc2' => Http::response(['docs' => [
-                'c1' => ['id' => 'c1', 'type' => 'chat', 'department_name' => 'PageCraft E-books', 'tags' => ['Sale', 'ebook'],
-                    'visitor' => ['name' => 'Ann', 'email' => 'ann@x.com'], 'agent_names' => ['Harry'], 'timestamp' => '2026-11-01T10:00:00Z',
-                    'history' => [$msg('visitor:1', 'Ann', 'can you write my ebook?'), $msg('agent:9', 'Harry', 'yes! what is it about?'), ['type' => 'chat.memberjoin']]],
-                'c2' => ['id' => 'c2', 'type' => 'chat', 'department_name' => 'PageCraft E-books', 'tags' => [],
-                    'visitor' => ['name' => 'Bob'], 'history' => [$msg('visitor:2', 'Bob', 'how much?'), $msg('agent:9', 'Harry', '£399')]],
-            ]]),
-            'websitecruise.zendesk.com/api/v2/chat/chats?ids=c3' => Http::response(['docs' => [
-                'c3' => ['id' => 'c3', 'type' => 'chat', 'history' => [$msg('visitor:3', 'Cy', 'hello?')]],
-            ]]),
-        ]);
+        Http::fake(function ($request) use ($docs) {
+            $url = urldecode($request->url());
+            if (str_contains($url, '/chats/search')) {
+                // First window holds c1+c2 over two pages, the next holds c3+o1, every older window is empty.
+                if (str_contains($url, 'page=2')) {
+                    return Http::response(['results' => [['id' => 'c2']], 'next_url' => null, 'count' => 2]);
+                }
+                if (str_contains($url, now()->addDay()->toDateString().']')) {
+                    return Http::response(['results' => [['id' => 'c1']], 'count' => 2,
+                        'next_url' => 'https://websitecruise.zendesk.com/api/v2/chat/chats/search?q=x&page=2']);
+                }
+                if (str_contains($url, now()->addDay()->subDays(30)->toDateString().']')) {
+                    return Http::response(['results' => [['id' => 'c3'], ['id' => 'o1']], 'next_url' => null, 'count' => 2]);
+                }
 
-        $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk()
-            ->assertJsonPath('imported', 2)->assertJsonPath('done', false);
-        $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk()
-            ->assertJsonPath('imported', 1)->assertJsonPath('done', true)
-            ->assertJsonPath('integration.chats', 3)
+                return Http::response(['results' => [], 'next_url' => null, 'count' => 0]);
+            }
+            preg_match('/ids=([^&]+)/', $url, $m);
+            $ids = explode(',', $m[1] ?? '');
+
+            return Http::response(['docs' => array_intersect_key($docs, array_flip($ids))]);
+        });
+
+        $res = $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk();
+        $this->assertTrue($res->json('done'));
+        $res->assertJsonPath('integration.chats', 3)
             ->assertJsonPath('integration.won', 1)
             ->assertJsonPath('integration.lost', 1)
             ->assertJsonPath('integration.unknown', 1)
-            ->assertJsonPath('integration.departments.PageCraft E-books', 2);
+            ->assertJsonPath('integration.departments.PageCraft E-books', 2)
+            ->assertJsonPath('integration.check.rep_messages', 2)
+            ->assertJsonPath('integration.check.chats_with_raw', 3);
 
-        $c1 = $integration->chats()->where('zendesk_id', 'c1')->first();
-        $this->assertSame(['visitor', 'agent'], array_column($c1->transcript, 'author'));
+        $c2 = $integration->chats()->where('zendesk_id', 'c2')->first();
+        $this->assertSame(['visitor', 'agent'], array_column($c2->transcript, 'author'));
+        $this->assertNotNull($this->getJson('/api/integrations')->json('0.check.sample.history_fields'));
 
         // A website-only account trains the website brain whatever the department.
         $this->putJson("/api/integrations/{$integration->id}", ['category' => 'website'])->assertOk()->assertJsonPath('category', 'website');
@@ -104,7 +118,7 @@ class ZendeskIntegrationTest extends ApiTestCase
         $this->assertSame('ebook', $integration->fresh()->categoryFor('PageCraft E-books'));
         $this->assertNull($integration->fresh()->categoryFor('Unknown dept'));
 
-        // Change what counts as sold: now nothing is won.
+        // Change what counts as sold: re-read from the saved raw chats, now nothing is won.
         $this->putJson("/api/integrations/{$integration->id}", ['won_tags' => ['paid']])
             ->assertOk()->assertJsonPath('won', 0)->assertJsonPath('lost', 2);
     }
