@@ -161,8 +161,11 @@ class ZendeskIntegrationTest extends ApiTestCase
     public function test_mixed_account_sorts_chats_by_site_then_words(): void
     {
         $integration = $this->connect();
+        // Visitors arrive from search engines; the brand site is the page they were on ("to").
         $chat = fn ($id, $site, $words) => ['id' => $id, 'type' => 'chat', 'agent_names' => ['Harry'],
-            'webpath' => $site ? [['from' => "https://www.$site/pricing", 'to' => "https://www.$site/pricing", 'title' => 'Pricing']] : [],
+            'webpath' => $site ? [['from' => 'https://www.bing.com/search?q=x', 'to' => "https://www.$site/", 'title' => 'Home'],
+                ['from' => "https://www.$site/", 'to' => "https://www.$site/pricing", 'title' => 'Pricing']]
+                : [['from' => 'https://www.google.com/', 'to' => 'https://ntp.msn.com/', 'title' => '']],
             'visitor' => ['name' => 'V'], 'history' => [['type' => 'chat.msg', 'nick' => 'visitor:1', 'name' => 'V', 'msg' => $words]]];
         $docs = [
             'a' => $chat('a', 'pagecraftbooks.co.uk', 'hi there'),
@@ -186,6 +189,9 @@ class ZendeskIntegrationTest extends ApiTestCase
 
         $sync = $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk();
         $this->assertSame(2, $sync->json('integration.sites')['pagecraftbooks.co.uk']);
+        $this->assertArrayNotHasKey('bing.com', $sync->json('integration.sites'));
+        $this->assertArrayNotHasKey('msn.com', $sync->json('integration.sites'));
+        $this->assertSame('ebook', $sync->json('integration.site_suggestions')['pagecraftbooks.co.uk']);
         $this->assertSame(1, $sync->json('integration.no_site_guesses')['ebook']);
         $this->assertSame(1, $sync->json('integration.no_site_guesses')['website']);
 
@@ -196,6 +202,19 @@ class ZendeskIntegrationTest extends ApiTestCase
         // Single-category account: everything goes to that brain.
         $this->putJson("/api/integrations/{$integration->id}", ['category' => 'website'])->assertOk()
             ->assertJsonPath('by_category.website', 6);
+    }
+
+    public function test_domain_suggestions(): void
+    {
+        $s = fn ($h) => \App\Services\Zendesk\ZendeskImporter::suggestFromDomain($h);
+        $this->assertSame('ebook', $s('bookwritingleague.com'));
+        $this->assertSame('ebook', $s('valuedbookpublishers.com'));
+        $this->assertSame('ebook', $s('australiapublishinggurus.com'));
+        $this->assertSame('ebook', $s('kindlepublicationcentre.com'));
+        $this->assertSame('website', $s('valuedwebdesigners.com'));
+        $this->assertSame('website', $s('websitecruise.com'));
+        $this->assertSame('website', $s('digitaltunnel.us'));
+        $this->assertSame('website', $s('logocruise.com.au'));
     }
 
     public function test_expired_token_marks_the_connection_as_needing_reconnect(): void

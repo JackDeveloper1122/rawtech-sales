@@ -221,6 +221,7 @@ class IntegrationController extends Controller
             'unknown' => (int) ($counts['unknown'] ?? 0),
             'departments' => $departments,
             'sites' => $sites,
+            'site_suggestions' => $sites->keys()->mapWithKeys(fn ($h) => [$h => ZendeskImporter::suggestFromDomain($h)])->filter(),
             'site_categories' => (object) ($i->site_categories ?? []),
             'by_category' => ['ebook' => (int) ($byCategory['ebook'] ?? 0), 'website' => (int) ($byCategory['website'] ?? 0), 'unsorted' => (int) ($byCategory['unsorted'] ?? 0)],
             'no_site_guesses' => $guesses,

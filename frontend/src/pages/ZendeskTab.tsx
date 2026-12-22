@@ -24,6 +24,7 @@ export interface ZendeskConnection {
   unknown: number;
   departments: Record<string, number>;
   sites: Record<string, number>;
+  site_suggestions: Record<string, 'ebook' | 'website'>;
   site_categories: Record<string, 'ebook' | 'website' | 'skip'>;
   by_category: { ebook: number; website: number; unsorted: number };
   no_site_guesses: Record<string, number>;
@@ -304,13 +305,25 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
               <>
                 {Object.keys(c.sites).length > 0 ? (
                   <>
-                    <span className="muted">Pick what each website sells. Chats from that site train that agent.</span>
+                    {(() => {
+                      const pending = Object.entries(c.site_suggestions).filter(([site]) => !c.site_categories[site]);
+                      return (
+                        <div className="zd-sorted">
+                          <span className="muted">Pick what each website sells. Chats from that site train that agent.</span>
+                          {pending.length > 0 && (
+                            <button type="button" className="btn" onClick={() => { void update({ site_categories: Object.fromEntries(pending) }); }}>
+                              Use suggestions for {pending.length} site{pending.length === 1 ? '' : 's'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="zd-depts">
                       {Object.entries(c.sites).map(([site, n]) => (
                         <label key={site} className="zd-dept">
                           <span className="cell-ellipsis" style={{ maxWidth: 220 }} title={site}>{site} <span className="faint">({n})</span></span>
-                          <select className="field" value={c.site_categories[site] ?? ''} onChange={(e) => { void update({ site_categories: { [site]: e.target.value } }); }} aria-label={`Category for ${site}`}>
-                            <option value="" disabled>Choose…</option>
+                          <select className={`field${!c.site_categories[site] && c.site_suggestions[site] ? ' field--suggested' : ''}`} value={c.site_categories[site] ?? ''} onChange={(e) => { void update({ site_categories: { [site]: e.target.value } }); }} aria-label={`Category for ${site}`}>
+                            <option value="" disabled>{c.site_suggestions[site] ? `${c.site_suggestions[site] === 'ebook' ? 'E-book' : 'Website'}?` : 'Choose…'}</option>
                             <option value="ebook">E-book</option>
                             <option value="website">Website</option>
                             <option value="skip">Skip</option>

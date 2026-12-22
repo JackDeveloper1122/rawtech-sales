@@ -194,27 +194,49 @@ class ZendeskImporter
         ];
     }
 
-    /** Host of the first page in the visitor's path, e.g. "pagecraftbooks.co.uk". */
+    /** Referrers and tools that are never one of our brand sites. */
+    private const NOT_A_BRAND = '/(^|\.)(google|bing|yahoo|msn|duckduckgo|ecosia|baidu|yandex|aol|ask|brave|startpage|qwant)\.|'
+        .'(^|\.)(facebook|fb|instagram|linkedin|twitter|x|t|youtube|tiktok|pinterest|reddit|whatsapp|messenger|snapchat)\.(com|co|me)$|'
+        .'(^|\.)(outlook|live|hotmail|gmail|mail)\.|(^|\.)zendesk\.com$|zopim|lovable\.(dev|app)$|^localhost$|^(\d+\.){3}\d+$|'
+        .'preview--|^id-preview|^[0-9a-f]{8}-[0-9a-f]{4}-|^com\.google\.|trustpilot|menlosecurity|themediatrust|ads\.microsoft|'
+        .'securepayment|paypal|stripe|checkout|doubleclick|googleadservices|googlesyndication|bit\.ly|lnkd\.in/i';
+
+    /** Brand site the chat happened on: the visitor's own pages first, never search engines or other referrers. */
     private function site(array $chat): ?string
     {
-        $urls = [];
-        foreach ((array) ($chat['webpath'] ?? []) as $p) {
-            if (is_array($p)) {
-                $urls[] = $p['from'] ?? null;
-                $urls[] = $p['to'] ?? null;
-            }
-        }
-        $urls[] = $chat['visitor']['url'] ?? null;
-        $urls[] = $chat['url'] ?? null;
+        $path = array_values(array_filter((array) ($chat['webpath'] ?? []), 'is_array'));
+        // Pages the visitor was on (latest first), then their current page, then where they came from.
+        $urls = array_merge(
+            array_reverse(array_map(fn ($p) => $p['to'] ?? null, $path)),
+            [$chat['visitor']['url'] ?? null, $chat['url'] ?? null],
+            array_map(fn ($p) => $p['from'] ?? null, $path),
+        );
 
         foreach ($urls as $u) {
             $host = is_string($u) ? parse_url($u, PHP_URL_HOST) : null;
-            if ($host) {
-                return preg_replace('/^www\./', '', strtolower($host));
+            if (! $host) {
+                continue;
+            }
+            $host = preg_replace('/^(www\d?|m)\./', '', strtolower($host));
+            if (! preg_match(self::NOT_A_BRAND, $host)) {
+                return $host;
             }
         }
 
         return null;
+    }
+
+    /** ebook / website suggested from a brand's domain name, e.g. bookwritingleague.com -> ebook. */
+    public static function suggestFromDomain(string $host): ?string
+    {
+        $name = explode('.', $host)[0] ?? $host;
+        $book = preg_match_all('/book|publish|author|kindle|writ|novel|ghost|memoir|press|ink(?!s?and)|story|manuscript|ebook/', $name);
+        $web = preg_match_all('/web|site|design|logo|digital|tunnel|pixel|app|seo|animation|studio|labs|tech|cruise|maverick|dev/', $name);
+        if ($book === $web) {
+            return null;
+        }
+
+        return $book > $web ? 'ebook' : 'website';
     }
 
     /** ebook / website from what the visitor wrote, or null if it isn't clear. */
