@@ -109,6 +109,7 @@ class IntegrationController extends Controller
             'won_tags' => ['nullable', 'array', 'max:30'],
             'won_tags.*' => ['string', 'max:60'],
             'category' => ['nullable', 'in:ebook,website,mixed'],
+            'import_months' => ['nullable', 'integer', 'min:1', 'max:60'],
             'department_categories' => ['nullable', 'array', 'max:100'],
             'department_categories.*' => ['in:ebook,website,skip'],
         ]);
@@ -116,6 +117,7 @@ class IntegrationController extends Controller
         $integration->update(array_filter([
             'won_tags' => isset($data['won_tags']) ? array_values(array_unique(array_map('trim', $data['won_tags']))) : null,
             'category' => $data['category'] ?? null,
+            'import_months' => $data['import_months'] ?? null,
             'department_categories' => isset($data['department_categories'])
                 ? array_merge($integration->department_categories ?? [], $data['department_categories'])
                 : null,
@@ -157,6 +159,7 @@ class IntegrationController extends Controller
             'redirect_uri' => $i->redirect_uri,
             'won_tags' => $i->won_tags ?: Integration::DEFAULT_WON_TAGS,
             'category' => $i->category,
+            'import_months' => $i->import_months,
             'department_categories' => (object) ($i->department_categories ?? []),
             'chats' => (int) $counts->sum(),
             'won' => (int) ($counts['won'] ?? 0),

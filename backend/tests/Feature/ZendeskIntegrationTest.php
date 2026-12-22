@@ -123,6 +123,41 @@ class ZendeskIntegrationTest extends ApiTestCase
             ->assertOk()->assertJsonPath('won', 0)->assertJsonPath('lost', 2);
     }
 
+    public function test_busy_windows_are_split_and_import_stops_at_the_chosen_age(): void
+    {
+        $integration = $this->connect();
+        $integration->update(['import_months' => 1]);
+        $windows = [];
+
+        Http::fake(function ($request) use (&$windows) {
+            $url = urldecode($request->url());
+            if (str_contains($url, '/chats/search')) {
+                preg_match('/timestamp:\[(\S+) TO (\S+)\]/', $url, $m);
+                $windows[] = [$m[1], $m[2]];
+                $days = \Illuminate\Support\Carbon::parse($m[1])->diffInDays(\Illuminate\Support\Carbon::parse($m[2]));
+
+                // Any window longer than 7 days is "full" (10,000 = Zendesk's cap); a 1-day page 2 returns 400.
+                if ($days > 7) {
+                    return Http::response(['results' => [], 'count' => 10000, 'next_url' => null]);
+                }
+
+                return Http::response(['results' => [['id' => 'd'.count($windows)]], 'count' => 1, 'next_url' => null]);
+            }
+            preg_match('/ids=([^&]+)/', $url, $m);
+
+            return Http::response(['docs' => [$m[1] => ['id' => $m[1], 'type' => 'chat', 'history' => []]]]);
+        });
+
+        $res = $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk();
+        $this->assertTrue($res->json('done'));
+
+        $imported = array_filter($windows, fn ($w) => \Illuminate\Support\Carbon::parse($w[0])->diffInDays(\Illuminate\Support\Carbon::parse($w[1])) <= 7);
+        $this->assertNotEmpty($imported);
+        // Never went further back than one month.
+        $oldestFrom = min(array_column($windows, 0));
+        $this->assertGreaterThanOrEqual(now()->subMonths(1)->toDateString(), $oldestFrom);
+    }
+
     public function test_expired_token_marks_the_connection_as_needing_reconnect(): void
     {
         $integration = $this->connect();

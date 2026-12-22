@@ -16,6 +16,7 @@ export interface ZendeskConnection {
   redirect_uri: string;
   won_tags: string[];
   category: 'ebook' | 'website' | 'mixed';
+  import_months: number;
   department_categories: Record<string, 'ebook' | 'website' | 'skip'>;
   chats: number;
   won: number;
@@ -130,6 +131,7 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
       for (let i = 0; i < 2000 && !stop.current; i++) {
         const res = await api<{ imported: number; done: boolean; total: number; window: string | null }>(`/integrations/${c.id}/sync`, { method: 'POST', body: {} });
         imported += res.imported;
+        if (i % 5 === 4) void reload(); // refresh the numbers on the card as it goes
         setProgress(`Imported ${imported} this run · ${res.total} stored${res.window ? ` · now at ${new Date(res.window).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}`);
         if (res.done) break;
       }
@@ -201,10 +203,20 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
         </div>
       </div>
 
-      {(progress || error || c.last_error) && (
+      {(progress || error || (!syncing && c.last_error)) && (
         <div className="zd-card__line">
           {progress && <span className="muted">{syncing ? '⏳ ' : '✓ '}{progress}</span>}
-          {(error || c.last_error) && <span className="tone-lost" role="alert">{error ?? c.last_error}</span>}
+          {(error || (!syncing && c.last_error)) && <span className="tone-lost" role="alert">{error ?? c.last_error}</span>}
+        </div>
+      )}
+
+      {c.status === 'connected' && (
+        <div className="zd-card__line">
+          <label htmlFor={`months-${c.id}`} className="muted">Import chats from the last</label>
+          <select id={`months-${c.id}`} className="field" style={{ height: 30, width: 130 }} value={c.import_months} disabled={syncing}
+            onChange={(e) => { void update({ import_months: Number(e.target.value) }); }}>
+            {[1, 3, 6, 12, 24].map((m) => <option key={m} value={m}>{m === 1 ? '1 month' : `${m} months`}</option>)}
+          </select>
         </div>
       )}
 

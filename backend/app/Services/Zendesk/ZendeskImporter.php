@@ -33,12 +33,29 @@ class ZendeskImporter
         $imported = 0;
         $done = false;
 
-        while (microtime(true) - $started < self::TIME_BUDGET_SECONDS) {
-            $from = Carbon::parse($state['to'])->subDays($state['days'])->toDateString();
-            $page = $this->client->searchWindow($integration, $from, $state['to'], $state['next']);
+        $oldest = now()->subMonths(max(1, (int) $integration->import_months))->toDateString();
 
-            // Too many chats in this window for one search: shrink it and try again.
-            if ($state['next'] === null && $page['count'] > 10000 && $state['days'] > 1) {
+        while (microtime(true) - $started < self::TIME_BUDGET_SECONDS) {
+            if ($state['to'] <= $oldest) {
+                $done = true;
+                break;
+            }
+            $from = max($oldest, Carbon::parse($state['to'])->subDays($state['days'])->toDateString());
+
+            try {
+                $page = $this->client->searchWindow($integration, $from, $state['to'], $state['next']);
+            } catch (\RuntimeException $e) {
+                // Zendesk returns 400 when paging past its 10,000 cap: redo this window in smaller pieces.
+                if (str_contains($e->getMessage(), 'HTTP 400') && $state['days'] > 1) {
+                    $state['days'] = max(1, intdiv($state['days'], 2));
+                    $state['next'] = null;
+                    continue;
+                }
+                throw $e;
+            }
+
+            // Window holds as many chats as one search can return: shrink it and try again.
+            if ($state['next'] === null && $page['count'] >= 10000 && $state['days'] > 1) {
                 $state['days'] = max(1, intdiv($state['days'], 2));
                 continue;
             }
@@ -56,13 +73,13 @@ class ZendeskImporter
                 continue;
             }
 
-            // Window finished: step back in time.
+            // Window finished: step back in time. Keep a small window if the last one needed it.
             $state['empty'] = $page['count'] === 0 && $page['ids'] === [] ? $state['empty'] + 1 : 0;
             $state['to'] = $from;
             $state['next'] = null;
-            $state['days'] = self::WINDOW_DAYS;
+            $state['days'] = $page['count'] > 5000 ? $state['days'] : min(self::WINDOW_DAYS, $state['days'] * 2);
 
-            if ($state['empty'] >= self::STOP_AFTER_EMPTY_WINDOWS || $from < '2010-01-01') {
+            if ($state['empty'] >= self::STOP_AFTER_EMPTY_WINDOWS || $from <= $oldest) {
                 $done = true;
                 break;
             }
