@@ -103,7 +103,20 @@ class ZendeskImporter
     /** Re-read every stored chat (authors, outcome) without downloading again. */
     public function reclassify(Integration $integration): void
     {
-        $integration->chats()->chunkById(300, function ($chats) use ($integration) {
+        $after = 0;
+        do {
+            $after = $this->rereadChunk($integration, $after, 1000);
+        } while ($after !== null);
+    }
+
+    /** Re-read up to $limit stored chats with id > $after. Returns the last id, or null when finished. */
+    public function rereadChunk(Integration $integration, int $after, int $limit = 1500): ?int
+    {
+        $chats = $integration->chats()->where('id', '>', $after)->orderBy('id')->limit($limit)->get();
+        if ($chats->isEmpty()) {
+            return null;
+        }
+        (function ($chats) use ($integration) {
             foreach ($chats as $c) {
                 $raw = $c->raw ? json_decode($c->raw, true) : null;
                 if (is_array($raw)) {
@@ -112,7 +125,9 @@ class ZendeskImporter
                     $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [])]);
                 }
             }
-        });
+        })($chats);
+
+        return $chats->count() < $limit ? null : $chats->last()->id;
     }
 
     /** Where the import resumes: date window end, page link, window size, empty windows seen. */
@@ -157,8 +172,14 @@ class ZendeskImporter
             ])->values()->all();
 
         $tags = array_values(array_map('strval', $chat['tags'] ?? []));
+        $site = $this->site($chat);
+        $guess = $this->guess($transcript);
+        $department = $chat['department_name'] ?? null;
 
         return [
+            'site' => $site,
+            'guess' => $guess,
+            'category' => $integration->categoryFor($department, $site, $guess),
             'type' => (string) ($chat['type'] ?? 'chat'),
             'department' => $chat['department_name'] ?? null,
             'visitor_name' => $chat['visitor']['name'] ?? null,
@@ -171,6 +192,47 @@ class ZendeskImporter
             'outcome' => $this->outcome($integration, $tags, $transcript),
             'started_at' => isset($chat['timestamp']) ? Carbon::parse($chat['timestamp']) : null,
         ];
+    }
+
+    /** Host of the first page in the visitor's path, e.g. "pagecraftbooks.co.uk". */
+    private function site(array $chat): ?string
+    {
+        $urls = [];
+        foreach ((array) ($chat['webpath'] ?? []) as $p) {
+            if (is_array($p)) {
+                $urls[] = $p['from'] ?? null;
+                $urls[] = $p['to'] ?? null;
+            }
+        }
+        $urls[] = $chat['visitor']['url'] ?? null;
+        $urls[] = $chat['url'] ?? null;
+
+        foreach ($urls as $u) {
+            $host = is_string($u) ? parse_url($u, PHP_URL_HOST) : null;
+            if ($host) {
+                return preg_replace('/^www\./', '', strtolower($host));
+            }
+        }
+
+        return null;
+    }
+
+    /** ebook / website from what the visitor wrote, or null if it isn't clear. */
+    private function guess(array $transcript): ?string
+    {
+        $text = mb_strtolower(implode(' ', array_column(array_filter($transcript, fn ($m) => $m['author'] === 'visitor'), 'text')));
+        if ($text === '') {
+            return null;
+        }
+        $count = fn (array $words) => array_sum(array_map(fn ($w) => preg_match_all('/\b'.$w.'\b/u', $text), $words));
+        $book = $count(['e-?books?', 'books?', 'publish(ing|ed|er)?', 'manuscripts?', 'author', 'novel', 'chapters?', 'ghost ?writ\w*', 'kindle', 'amazon kdp', 'kdp', 'memoir', 'audiobook', 'isbn', 'paperback', 'editing', 'proofread\w*', 'illustrat\w*']);
+        $web = $count(['websites?', 'web ?sites?', 'domain', 'hosting', 'seo', 'wordpress', 'shopify', 'e-?commerce', 'online store', 'landing page', 'web design', 'logo', 'app', 'homepage', 'site']);
+
+        if ($book === $web) {
+            return null;
+        }
+
+        return $book > $web ? 'ebook' : 'website';
     }
 
     /** A message is from a rep if Zendesk marks it as an agent, or the sender is one of the chat's agents. */

@@ -158,6 +158,46 @@ class ZendeskIntegrationTest extends ApiTestCase
         $this->assertGreaterThanOrEqual(now()->subMonths(1)->toDateString(), $oldestFrom);
     }
 
+    public function test_mixed_account_sorts_chats_by_site_then_words(): void
+    {
+        $integration = $this->connect();
+        $chat = fn ($id, $site, $words) => ['id' => $id, 'type' => 'chat', 'agent_names' => ['Harry'],
+            'webpath' => $site ? [['from' => "https://www.$site/pricing", 'to' => "https://www.$site/pricing", 'title' => 'Pricing']] : [],
+            'visitor' => ['name' => 'V'], 'history' => [['type' => 'chat.msg', 'nick' => 'visitor:1', 'name' => 'V', 'msg' => $words]]];
+        $docs = [
+            'a' => $chat('a', 'pagecraftbooks.co.uk', 'hi there'),
+            'b' => $chat('b', 'pagecraftbooks.co.uk', 'need a website?'),
+            'c' => $chat('c', 'webcraft.co.uk', 'hello'),
+            'd' => $chat('d', null, 'I want to publish my ebook on kindle'),
+            'e' => $chat('e', null, 'my wordpress site needs seo'),
+            'f' => $chat('f', null, 'hello?'),
+        ];
+        Http::fake(function ($request) use ($docs) {
+            $url = urldecode($request->url());
+            if (str_contains($url, '/chats/search')) {
+                return str_contains($url, now()->addDay()->toDateString().']')
+                    ? Http::response(['results' => array_map(fn ($id) => ['id' => $id], array_keys($docs)), 'count' => 6, 'next_url' => null])
+                    : Http::response(['results' => [], 'count' => 0, 'next_url' => null]);
+            }
+            preg_match('/ids=([^&]+)/', $url, $m);
+
+            return Http::response(['docs' => array_intersect_key($docs, array_flip(explode(',', $m[1])))]);
+        });
+
+        $sync = $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk();
+        $this->assertSame(2, $sync->json('integration.sites')['pagecraftbooks.co.uk']);
+        $this->assertSame(1, $sync->json('integration.no_site_guesses')['ebook']);
+        $this->assertSame(1, $sync->json('integration.no_site_guesses')['website']);
+
+        // Pick per site: PageCraft = e-book even though one visitor asked about a website.
+        $res = $this->putJson("/api/integrations/{$integration->id}", ['site_categories' => ['pagecraftbooks.co.uk' => 'ebook', 'webcraft.co.uk' => 'website']])->assertOk();
+        $this->assertSame(['ebook' => 3, 'website' => 2, 'unsorted' => 1], $res->json('by_category'));
+
+        // Single-category account: everything goes to that brain.
+        $this->putJson("/api/integrations/{$integration->id}", ['category' => 'website'])->assertOk()
+            ->assertJsonPath('by_category.website', 6);
+    }
+
     public function test_expired_token_marks_the_connection_as_needing_reconnect(): void
     {
         $integration = $this->connect();

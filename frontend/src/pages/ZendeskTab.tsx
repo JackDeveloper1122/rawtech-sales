@@ -23,6 +23,10 @@ export interface ZendeskConnection {
   lost: number;
   unknown: number;
   departments: Record<string, number>;
+  sites: Record<string, number>;
+  site_categories: Record<string, 'ebook' | 'website' | 'skip'>;
+  by_category: { ebook: number; website: number; unsorted: number };
+  no_site_guesses: Record<string, number>;
   top_tags: Record<string, number>;
   check: {
     messages: number;
@@ -134,6 +138,25 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
         if (i % 5 === 4) void reload(); // refresh the numbers on the card as it goes
         setProgress(`Imported ${imported} this run · ${res.total} stored${res.window ? ` · now at ${new Date(res.window).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}`);
         if (res.done) break;
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSyncing(false);
+      await reload();
+    }
+  };
+
+  const reread = async () => {
+    setSyncing(true);
+    setError(null);
+    try {
+      let after = 0;
+      for (let i = 0; i < 500; i++) {
+        const res = await api<{ next_after: number | null; done: boolean }>(`/integrations/${c.id}/reread`, { method: 'POST', body: { after } });
+        setProgress(res.done ? 'Re-read all stored chats' : `Re-reading… (${(i + 1) * 1500} done)`);
+        if (res.done || res.next_after === null) break;
+        after = res.next_after;
       }
     } catch (err) {
       setError(errorText(err));
@@ -273,21 +296,53 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
               <option value="ebook">The e-book agent</option>
               <option value="mixed">Both, by department</option>
             </select>
-            {c.category === 'mixed' && Object.keys(c.departments).length > 0 && (
-              <div className="zd-depts">
-                {Object.entries(c.departments).map(([d, n]) => (
-                  <label key={d} className="zd-dept">
-                    <span>{d} <span className="faint">({n})</span></span>
-                    <select className="field" value={c.department_categories[d] ?? 'skip'} onChange={(e) => { void update({ department_categories: { [d]: e.target.value } }); }} aria-label={`Category for ${d}`}>
-                      <option value="website">Website</option>
-                      <option value="ebook">E-book</option>
-                      <option value="skip">Skip</option>
-                    </select>
-                  </label>
-                ))}
-              </div>
+            <div className="zd-sorted">
+              <span>Sorted: <b>{c.by_category.ebook}</b> e-book · <b>{c.by_category.website}</b> website · <b>{c.by_category.unsorted}</b> not sorted</span>
+              <button type="button" className="btn btn--link" disabled={syncing} onClick={() => { void reread(); }}>Re-read chats</button>
+            </div>
+            {c.category === 'mixed' && (
+              <>
+                {Object.keys(c.sites).length > 0 ? (
+                  <>
+                    <span className="muted">Pick what each website sells. Chats from that site train that agent.</span>
+                    <div className="zd-depts">
+                      {Object.entries(c.sites).map(([site, n]) => (
+                        <label key={site} className="zd-dept">
+                          <span className="cell-ellipsis" style={{ maxWidth: 220 }} title={site}>{site} <span className="faint">({n})</span></span>
+                          <select className="field" value={c.site_categories[site] ?? ''} onChange={(e) => { void update({ site_categories: { [site]: e.target.value } }); }} aria-label={`Category for ${site}`}>
+                            <option value="" disabled>Choose…</option>
+                            <option value="ebook">E-book</option>
+                            <option value="website">Website</option>
+                            <option value="skip">Skip</option>
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <span className="muted">No website addresses found in these chats yet. Click Re-read chats; if it stays empty, chats are sorted by what the visitor wrote.</span>
+                )}
+                {Object.keys(c.departments).length > 0 && (
+                  <div className="zd-depts">
+                    {Object.entries(c.departments).map(([d, n]) => (
+                      <label key={d} className="zd-dept">
+                        <span>{d} <span className="faint">({n})</span></span>
+                        <select className="field" value={c.department_categories[d] ?? 'skip'} onChange={(e) => { void update({ department_categories: { [d]: e.target.value } }); }} aria-label={`Category for ${d}`}>
+                          <option value="website">Website</option>
+                          <option value="ebook">E-book</option>
+                          <option value="skip">Skip</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {Object.keys(c.no_site_guesses).length > 0 && (
+                  <span className="muted">
+                    Chats with no website, sorted by what the visitor wrote: {c.no_site_guesses.ebook ?? 0} e-book · {c.no_site_guesses.website ?? 0} website · {c.no_site_guesses.unclear ?? 0} unclear
+                  </span>
+                )}
+              </>
             )}
-            {c.category === 'mixed' && Object.keys(c.departments).length === 0 && <span className="muted">No departments found in the imported chats.</span>}
           </div>
         </>
       )}

@@ -24,6 +24,7 @@ class Integration extends Model
             'won_tags' => 'array',
             'ebook_departments' => 'array',
             'department_categories' => 'array',
+            'site_categories' => 'array',
             'import_done' => 'boolean',
             'last_synced_at' => 'datetime',
         ];
@@ -39,15 +40,25 @@ class Integration extends Model
         return $this->hasMany(ZendeskChat::class);
     }
 
-    /** Category a chat from this department trains: ebook, website, or null (skip / not set). */
-    public function categoryFor(?string $department): ?string
+    /**
+     * Which brain a chat trains: ebook, website, or null (skipped / can't tell).
+     * Single-category accounts: always that category. Mixed: website choice, then department choice, then the word-based guess.
+     */
+    public function categoryFor(?string $department, ?string $site = null, ?string $guess = null): ?string
     {
         if ($this->category !== 'mixed') {
             return $this->category;
         }
-        $c = ($this->department_categories ?? [])[$department ?? ''] ?? null;
+        foreach ([($this->site_categories ?? [])[$site ?? ''] ?? null, ($this->department_categories ?? [])[$department ?? ''] ?? null] as $choice) {
+            if ($choice === 'skip') {
+                return null;
+            }
+            if (in_array($choice, ['ebook', 'website'], true)) {
+                return $choice;
+            }
+        }
 
-        return in_array($c, ['ebook', 'website'], true) ? $c : null;
+        return in_array($guess, ['ebook', 'website'], true) ? $guess : null;
     }
 
     public function baseUrl(): string

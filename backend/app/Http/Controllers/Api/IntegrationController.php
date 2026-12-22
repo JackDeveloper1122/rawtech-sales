@@ -112,6 +112,8 @@ class IntegrationController extends Controller
             'import_months' => ['nullable', 'integer', 'min:1', 'max:60'],
             'department_categories' => ['nullable', 'array', 'max:100'],
             'department_categories.*' => ['in:ebook,website,skip'],
+            'site_categories' => ['nullable', 'array', 'max:200'],
+            'site_categories.*' => ['in:ebook,website,skip'],
         ]);
 
         $integration->update(array_filter([
@@ -121,13 +123,61 @@ class IntegrationController extends Controller
             'department_categories' => isset($data['department_categories'])
                 ? array_merge($integration->department_categories ?? [], $data['department_categories'])
                 : null,
+            'site_categories' => isset($data['site_categories'])
+                ? array_merge($integration->site_categories ?? [], $data['site_categories'])
+                : null,
         ], fn ($v) => $v !== null));
 
         if (isset($data['won_tags'])) {
-            $this->importer->reclassify($integration);
+            $this->reoutcome($integration->fresh());
+        }
+        if (array_intersect_key($data, array_flip(['category', 'department_categories', 'site_categories']))) {
+            $this->recategorize($integration->fresh());
         }
 
         return response()->json($this->present($integration->fresh('region')));
+    }
+
+    /** Re-read stored chats (site, word guess, category) without downloading again. */
+    public function reread(Request $request, Integration $integration): JsonResponse
+    {
+        $this->admin($request);
+        @set_time_limit(120);
+        $after = (int) $request->input('after', 0);
+        $next = $this->importer->rereadChunk($integration, $after);
+
+        return response()->json([
+            'next_after' => $next,
+            'done' => $next === null,
+            'integration' => $next === null ? $this->present($integration->fresh('region')) : null,
+        ]);
+    }
+
+    /** Re-mark won / lost after the sold tags change (cheap: uses stored tags and rep message counts). */
+    private function reoutcome(Integration $integration): void
+    {
+        $won = $integration->wonTags();
+        $integration->chats()->select(['id', 'tags', 'agent_message_count', 'outcome'])->chunkById(1000, function ($chats) use ($won) {
+            foreach ($chats as $c) {
+                $outcome = array_intersect(array_map('strtolower', $c->tags ?? []), $won) ? 'won' : ($c->agent_message_count > 0 ? 'lost' : 'unknown');
+                if ($outcome !== $c->outcome) {
+                    $c->update(['outcome' => $outcome]);
+                }
+            }
+        });
+    }
+
+    /** Apply the e-book / website choices to every stored chat (cheap: no transcript parsing). */
+    private function recategorize(Integration $integration): void
+    {
+        $integration->chats()->select(['id', 'department', 'site', 'guess', 'category'])->chunkById(1000, function ($chats) use ($integration) {
+            foreach ($chats as $c) {
+                $category = $integration->categoryFor($c->department, $c->site, $c->guess);
+                if ($category !== $c->category) {
+                    $c->update(['category' => $category]);
+                }
+            }
+        });
     }
 
     public function destroy(Request $request, Integration $integration): JsonResponse
@@ -143,6 +193,10 @@ class IntegrationController extends Controller
         $counts = $i->chats()->selectRaw('outcome, count(*) as n')->groupBy('outcome')->pluck('n', 'outcome');
         $departments = $i->chats()->whereNotNull('department')->select('department')->selectRaw('count(*) as n')
             ->groupBy('department')->orderByDesc('n')->limit(50)->pluck('n', 'department');
+        $sites = $i->chats()->whereNotNull('site')->select('site')->selectRaw('count(*) as n')
+            ->groupBy('site')->orderByDesc('n')->limit(60)->pluck('n', 'site');
+        $byCategory = $i->chats()->selectRaw("coalesce(category, 'unsorted') as c, count(*) as n")->groupBy('c')->pluck('n', 'c');
+        $guesses = $i->chats()->whereNull('site')->selectRaw("coalesce(guess, 'unclear') as g, count(*) as n")->groupBy('g')->pluck('n', 'g');
         $msgs = $i->chats()->selectRaw('count(*) as chats, sum(message_count) as messages, sum(agent_message_count) as rep_messages, sum(case when message_count > 0 then 1 else 0 end) as with_messages, sum(case when raw is not null then 1 else 0 end) as with_raw')->first();
         $tags = $i->chats()->latest('id')->limit(3000)->get(['tags'])->pluck('tags')->flatten()->filter()->countBy()->sortDesc()->take(40);
 
@@ -166,6 +220,10 @@ class IntegrationController extends Controller
             'lost' => (int) ($counts['lost'] ?? 0),
             'unknown' => (int) ($counts['unknown'] ?? 0),
             'departments' => $departments,
+            'sites' => $sites,
+            'site_categories' => (object) ($i->site_categories ?? []),
+            'by_category' => ['ebook' => (int) ($byCategory['ebook'] ?? 0), 'website' => (int) ($byCategory['website'] ?? 0), 'unsorted' => (int) ($byCategory['unsorted'] ?? 0)],
+            'no_site_guesses' => $guesses,
             'top_tags' => $tags,
             'check' => [
                 'messages' => (int) $msgs->messages,

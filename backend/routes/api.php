@@ -48,6 +48,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/integrations/zendesk/callback', [IntegrationController::class, 'callback']);
     Route::post('/integrations/{integration}/sync', [IntegrationController::class, 'sync']);
     Route::post('/integrations/{integration}/restart', [IntegrationController::class, 'restart']);
+    Route::post('/integrations/{integration}/reread', [IntegrationController::class, 'reread']);
     Route::put('/integrations/{integration}', [IntegrationController::class, 'update']);
     Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy']);
 });
