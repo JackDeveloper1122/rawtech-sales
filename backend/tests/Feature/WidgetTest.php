@@ -113,7 +113,7 @@ class WidgetTest extends ApiTestCase
         $this->assertGreaterThan(0, AiUsage::first()->cost_micros);
 
         // The system prompt carries the honesty rules and the brand's plans.
-        Http::assertSent(fn ($req) => str_contains($req['system'][0]['text'], 'Never claim to be human')
+        Http::assertSent(fn ($req) => str_contains($req['system'][0]['text'], 'never deny it or claim to be human')
             && str_contains($req['system'][0]['text'], 'Inkwell Writers'));
     }
 
@@ -140,7 +140,7 @@ class WidgetTest extends ApiTestCase
 
         $bodies = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->all();
         $this->assertNotContains("No I'm not a bot, I'm a real person :)", $bodies);
-        $this->assertContains('how can I help with your book?', $bodies);
+        $this->assertContains('How can I help with your book?', $bodies);
         $this->assertTrue(SalesAgent::deniesBeingAi('this is not AI'));
         $this->assertFalse(SalesAgent::deniesBeingAi("I'm an AI assistant for Inkwell, a person can join anytime"));
     }
