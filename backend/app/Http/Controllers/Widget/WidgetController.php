@@ -91,7 +91,7 @@ class WidgetController extends Controller
 
         $chat->messages()->create(['author' => 'visitor', 'body' => $text, 'sent_at' => now()]);
         $chat->touch();
-        $visitor->update(['last_seen_at' => now()]);
+        $visitor->fill(['last_seen_at' => now()] + self::contactIn($text, $visitor))->save();
         $this->agent->queueReply($chat->fresh(), $text);
 
         return response()->json([
@@ -263,9 +263,27 @@ class WidgetController extends Controller
             'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#15803D',
             'greeting' => $greeting,
             'teaser' => $p['teaser'] ?? $greeting,
-            'about_ai' => "{$persona->name} is an AI assistant for {$brand->name}. Our sales team reads these chats and can join at any time. Ask for a person whenever you like.",
-            'placeholder' => 'Type your message…',
+            'title' => $p['agent_title'] ?? ($brand->category->slug === 'ebook' ? 'Senior Book Consultant' : 'Senior Web Consultant'),
+            'header' => $p['header'] ?? 'Chat with us',
+            'placeholder' => 'Type your message here...',
         ];
+    }
+
+    /** Email and phone typed in a message, saved straight away (only fills empty fields). */
+    public static function contactIn(string $text, Visitor $v): array
+    {
+        $found = [];
+        if (! $v->email && preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $text, $m)) {
+            $found['email'] = strtolower($m[0]);
+        }
+        if (! $v->phone && preg_match('/(?:\+?\d[\s().\-]?){7,15}\d/', preg_replace('/[A-Z0-9._%+\-]+@\S+/i', '', $text), $m)) {
+            $digits = preg_replace('/\D/', '', $m[0]);
+            if (strlen($digits) >= 8 && strlen($digits) <= 15) {
+                $found['phone'] = trim($m[0]);
+            }
+        }
+
+        return $found;
     }
 
     private function newPublicId(): string

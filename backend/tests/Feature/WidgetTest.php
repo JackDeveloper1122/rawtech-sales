@@ -47,7 +47,8 @@ class WidgetTest extends ApiTestCase
             ->assertJsonPath('messages', []);
         $token = $res->json('token');
         $this->assertSame(40, strlen($token));
-        $this->assertStringContainsString('AI assistant', $res->json('about_ai'));
+        $this->assertSame('Senior Book Consultant', $res->json('title'));
+        $this->assertStringNotContainsStringIgnoringCase(' AI', json_encode($res->json()));
 
         $again = $this->w('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();
         $this->assertNull($again->json('token'));
@@ -263,6 +264,23 @@ class WidgetTest extends ApiTestCase
         $this->putJson("/api/brands/{$brand->id}", $body + ['plans' => [['name' => 'Starter', 'price' => 29900, 'floor' => 39900]]])->assertStatus(422);
         $this->putJson("/api/brands/{$brand->id}", $body + ['plans' => [['name' => 'Starter', 'price' => 29900, 'floor' => 19900]], 'profile' => ['about' => 'We publish books.']])
             ->assertOk()->assertJsonPath('plans.0.floor_text', '$199');
+    }
+
+    public function test_email_and_phone_are_saved_from_what_the_visitor_types(): void
+    {
+        $this->fakeClaude(['messages' => ['thanks Mike!'], 'handoff' => null]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'sure its mike.r@gmail.com and 213-555-0199'])->assertOk();
+
+        $v = Conversation::latest('id')->first()->visitor;
+        $this->assertSame('mike.r@gmail.com', $v->email);
+        $this->assertSame('213-555-0199', $v->phone);
+    }
+
+    public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
+    {
+        $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
+        $this->assertSame('I can help.', SalesAgent::humanize("I'd be happy to help. Let me know if you have any other questions!"));
     }
 
     public function test_timing_feels_human(): void
