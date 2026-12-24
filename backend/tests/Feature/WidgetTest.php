@@ -279,7 +279,10 @@ class WidgetTest extends ApiTestCase
 
     public function test_agent_always_asks_for_name_then_email_and_phone(): void
     {
-        $this->fakeClaude(['messages' => ['Nice, what genre is it?'], 'handoff' => null]);
+        $reply = fn (array $r) => ['content' => [['type' => 'text', 'text' => json_encode($r)]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]];
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push($reply(['messages' => ['Nice, what genre is it?'], 'handoff' => null]))
+            ->push($reply(['messages' => ['Nice to meet you Ann! Is this your first book?'], 'contact' => ['name' => 'Ann'], 'handoff' => null]))]);
         $token = $this->start();
         $this->w('/messages', ['token' => $token, 'text' => 'hi i want to publish my book']);
         $this->travel(10)->seconds();
@@ -287,7 +290,6 @@ class WidgetTest extends ApiTestCase
         $chat = Conversation::latest('id')->first();
         $this->assertSame('May I know your name, please?', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
 
-        $this->fakeClaude(['messages' => ['Nice to meet you Ann! Is this your first book?'], 'contact' => ['name' => 'Ann'], 'handoff' => null]);
         $this->travel(30)->seconds();
         $this->w('/messages', ['token' => $token, 'text' => 'Ann. its a fantasy novel']);
         $this->travel(10)->seconds();
