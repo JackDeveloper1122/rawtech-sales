@@ -277,6 +277,24 @@ class WidgetTest extends ApiTestCase
         $this->assertSame('213-555-0199', $v->phone);
     }
 
+    public function test_agent_always_asks_for_name_then_email_and_phone(): void
+    {
+        $this->fakeClaude(['messages' => ['Nice, what genre is it?'], 'handoff' => null]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hi i want to publish my book']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame('May I know your name, please?', $chat->messages()->where('author', 'agent')->latest('id')->value('body'));
+
+        $this->fakeClaude(['messages' => ['Nice to meet you Ann! Is this your first book?'], 'contact' => ['name' => 'Ann'], 'handoff' => null]);
+        $this->travel(30)->seconds();
+        $this->w('/messages', ['token' => $token, 'text' => 'Ann. its a fantasy novel']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->assertStringContainsString('email and contact number', $chat->messages()->where('author', 'agent')->latest('id')->value('body'));
+    }
+
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));

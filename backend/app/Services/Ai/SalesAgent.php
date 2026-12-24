@@ -128,6 +128,12 @@ class SalesAgent
             $handoff = ['reason' => 'approval', 'note' => 'Customer is pushing for a price below the lowest allowed. Needs a rep decision.'];
         }
 
+        $this->updateLead($c, $data); // first, so a name/email given in this message counts
+        if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
+            $bubbles = array_slice($bubbles, 0, 2);
+            $bubbles[] = $ask;
+        }
+
         if ($bubbles === [] && ! $handoff) {
             $bubbles = ['sorry, could you say that another way? just want to make sure I get it right'];
         }
@@ -141,11 +147,51 @@ class SalesAgent
             ]);
         }
 
-        $this->updateLead($c, $data);
         if ($handoff) {
             $this->handOff($c, $handoff);
         }
         $c->touch();
+    }
+
+    /**
+     * Name, email and phone come first. If the reply doesn't ask for what's missing when it's due,
+     * add the ask the way the team's reps word it. Never more than 3 asks per detail.
+     */
+    private function contactAsk(Conversation $c, array $bubbles): ?string
+    {
+        $v = $c->visitor->fresh();
+        $reply = strtolower(implode(' ', $bubbles));
+        $turns = $c->messages()->where('author', 'visitor')->count();
+        $said = strtolower($c->messages()->whereIn('author', ['agent', 'human'])->pluck('body')->implode("\n"));
+        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->latest('id')->value('body'));
+        $asked = fn (string $re) => preg_match_all($re, $said);
+        $refused = preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|without (my )?(email|number))\b/', $lastVisitor);
+
+        if ($refused) {
+            return null;
+        }
+
+        if (! $v->name && ! str_contains($reply, 'name') && $asked('/your name|may i know.*name/') < 2) {
+            return 'May I know your name, please?';
+        }
+
+        $needEmail = ! $v->email;
+        $needPhone = ! $v->phone;
+        if (($needEmail || $needPhone) && $turns >= 2 && ! preg_match('/email|e-mail|number|phone/', $reply)) {
+            $askedBefore = $asked('/email|contact number|phone number/');
+            $lastAgent = strtolower((string) $c->messages()->whereIn('author', ['agent', 'human'])->latest('id')->value('body'));
+            if ($askedBefore >= 3 || preg_match('/email|contact number|phone/', $lastAgent)) {
+                return null; // asked enough, or just asked
+            }
+
+            return match (true) {
+                $needEmail && $needPhone => 'May I have your email and contact number, just in case our chat gets disconnected? I\'ll send you the details there as well.',
+                $needEmail => 'Thanks! And your email, so I can send everything over in writing?',
+                default => 'Thanks! May I also have a contact number, just in case we get disconnected?',
+            };
+        }
+
+        return null;
     }
 
     private function updateLead(Conversation $c, array $data): void
