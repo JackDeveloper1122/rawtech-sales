@@ -28,20 +28,20 @@ class WidgetTest extends ApiTestCase
         ])]);
     }
 
-    private function post(string $path, array $body, string $origin = 'https://inkwellwriters.com')
+    private function w(string $path, array $body, string $origin = 'https://inkwellwriters.com')
     {
         return $this->withHeaders(['Origin' => $origin])->postJson('/w/'.self::KEY.$path, $body);
     }
 
     private function start(): string
     {
-        return $this->post('/session', ['page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing | Inkwell', 'referrer' => 'https://www.bing.com/'])
+        return $this->w('/session', ['page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing | Inkwell', 'referrer' => 'https://www.bing.com/'])
             ->assertOk()->json('token');
     }
 
     public function test_session_starts_and_resumes_with_the_same_visitor(): void
     {
-        $res = $this->post('/session', ['page' => 'https://inkwellwriters.com/', 'title' => 'Home'])->assertOk()
+        $res = $this->w('/session', ['page' => 'https://inkwellwriters.com/', 'title' => 'Home'])->assertOk()
             ->assertJsonPath('agent', 'Emily')
             ->assertJsonPath('brand', 'Inkwell Writers')
             ->assertJsonPath('messages', []);
@@ -49,7 +49,7 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(40, strlen($token));
         $this->assertStringContainsString('AI assistant', $res->json('about_ai'));
 
-        $again = $this->post('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();
+        $again = $this->w('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();
         $this->assertNull($again->json('token'));
         $this->assertSame($res->json('visitor'), $again->json('visitor'));
         $this->assertSame(['Home', 'Pricing'], \App\Models\Visitor::where('public_id', $res->json('visitor'))->first()->path);
@@ -57,15 +57,15 @@ class WidgetTest extends ApiTestCase
 
     public function test_other_sites_cannot_use_the_brand_chat(): void
     {
-        $this->post('/session', ['page' => 'https://evil.example/'], 'https://evil.example')->assertForbidden();
-        $this->post('/session', ['page' => 'https://blog.inkwellwriters.com/'], 'https://blog.inkwellwriters.com')->assertOk();
+        $this->w('/session', ['page' => 'https://evil.example/'], 'https://evil.example')->assertForbidden();
+        $this->w('/session', ['page' => 'https://blog.inkwellwriters.com/'], 'https://blog.inkwellwriters.com')->assertOk();
         config(['app.frontend_url' => 'https://rt-sales.websitedemolink.xyz']);
-        $this->post('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk(); // dashboard test page
+        $this->w('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk(); // dashboard test page
 
         // A draft brand only works on the test page.
         Brand::where('public_key', self::KEY)->update(['status' => 'draft']);
-        $this->post('/session', ['page' => 'x'])->assertForbidden();
-        $this->post('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk();
+        $this->w('/session', ['page' => 'x'])->assertForbidden();
+        $this->w('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk();
     }
 
     public function test_agent_replies_with_human_timing_and_scores_the_lead(): void
@@ -79,7 +79,7 @@ class WidgetTest extends ApiTestCase
         ]);
         $token = $this->start();
 
-        $sent = $this->post('/messages', ['token' => $token, 'text' => 'hi im Sarah, my manuscript is finished and I want to publish it'])->assertOk();
+        $sent = $this->w('/messages', ['token' => $token, 'text' => 'hi im Sarah, my manuscript is finished and I want to publish it'])->assertOk();
         $this->assertSame('agent', $sent->json('messages.0.from'));   // greeting
         $this->assertSame('me', $sent->json('messages.1.from'));
 
@@ -87,19 +87,19 @@ class WidgetTest extends ApiTestCase
         $this->assertTrue($chat->reply_due_at->isFuture(), 'reply waits a few seconds, like a person reading');
 
         // Too early: no AI call yet.
-        $this->post('/poll', ['token' => $token, 'after' => 0])->assertOk();
+        $this->w('/poll', ['token' => $token, 'after' => 0])->assertOk();
         Http::assertNothingSent();
 
         // After the reading delay the agent answers, but the bubbles appear only after "typing".
         $this->travel(10)->seconds();
-        $poll = $this->post('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
             ->assertJsonPath('typing', true)
             ->assertJsonPath('messages', []);
         Http::assertSentCount(1);
         $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
         $this->travel(40)->seconds();
-        $poll = $this->post('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
             ->assertJsonPath('typing', false)
             ->assertJsonCount(2, 'messages')
             ->assertJsonPath('messages.0.name', 'Emily');
@@ -120,12 +120,12 @@ class WidgetTest extends ApiTestCase
     {
         $this->fakeClaude(['messages' => ['sure!'], 'handoff' => null]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'hi'])->assertOk();
+        $this->w('/messages', ['token' => $token, 'text' => 'hi'])->assertOk();
         $this->travel(1)->seconds();
-        $this->post('/messages', ['token' => $token, 'text' => 'how much is publishing?'])->assertOk();
+        $this->w('/messages', ['token' => $token, 'text' => 'how much is publishing?'])->assertOk();
         $this->travel(15)->seconds();
-        $this->post('/poll', ['token' => $token])->assertOk();
-        $this->post('/poll', ['token' => $token])->assertOk();
+        $this->w('/poll', ['token' => $token])->assertOk();
+        $this->w('/poll', ['token' => $token])->assertOk();
         Http::assertSentCount(1);
     }
 
@@ -133,9 +133,9 @@ class WidgetTest extends ApiTestCase
     {
         $this->fakeClaude(['messages' => ["No I'm not a bot, I'm a real person :)", 'how can I help with your book?'], 'handoff' => null]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'is this ai?']);
+        $this->w('/messages', ['token' => $token, 'text' => 'is this ai?']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $bodies = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->all();
         $this->assertNotContains("No I'm not a bot, I'm a real person :)", $bodies);
@@ -151,9 +151,9 @@ class WidgetTest extends ApiTestCase
 
         $this->fakeClaude(['messages' => ['ok I can do the Starter for $99'], 'handoff' => null]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'can you do it for $99?']);
+        $this->w('/messages', ['token' => $token, 'text' => 'can you do it for $99?']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
         $this->assertSame('approval', $chat->needs_rep);
@@ -170,9 +170,9 @@ class WidgetTest extends ApiTestCase
             'score' => 85,
         ]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'I need 70 pages, ready to start today, what would that be?']);
+        $this->w('/messages', ['token' => $token, 'text' => 'I need 70 pages, ready to start today, what would that be?']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
         $this->assertSame(52000, $chat->pending_approval['amount']);
@@ -191,9 +191,9 @@ class WidgetTest extends ApiTestCase
     {
         $this->fakeClaude(['messages' => ['one', 'two', 'three'], 'handoff' => null]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'hello there']);
+        $this->w('/messages', ['token' => $token, 'text' => 'hello there']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
         $this->assertSame(3, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
@@ -203,15 +203,15 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
         $this->postJson("/api/conversations/{$chat->id}/reply", ['text' => 'hey! I can help with that'])->assertOk();
-        $poll = $this->post('/poll', ['token' => $token])->assertOk();
+        $poll = $this->w('/poll', ['token' => $token])->assertOk();
         $last = collect($poll->json('messages'))->last();
         $this->assertSame('hey! I can help with that', $last['text']);
         $this->assertSame('Emily', $last['name'], 'reps reply under the same chat name, no "joined" message');
 
         // While a rep owns the chat, the AI stays quiet.
-        $this->post('/messages', ['token' => $token, 'text' => 'great']);
+        $this->w('/messages', ['token' => $token, 'text' => 'great']);
         $this->travel(20)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
         Http::assertSentCount(1);
     }
 
@@ -220,9 +220,9 @@ class WidgetTest extends ApiTestCase
         config(['services.anthropic.key' => null]);
         Http::fake();
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'hi']);
+        $this->w('/messages', ['token' => $token, 'text' => 'hi']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
         $this->assertSame('no_ai', $chat->needs_rep);
@@ -235,9 +235,9 @@ class WidgetTest extends ApiTestCase
         Http::fake();
         AiUsage::create(['provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'cost_micros' => 46_000_000, 'created_at' => now()]);
         $token = $this->start();
-        $this->post('/messages', ['token' => $token, 'text' => 'hi']);
+        $this->w('/messages', ['token' => $token, 'text' => 'hi']);
         $this->travel(10)->seconds();
-        $this->post('/poll', ['token' => $token]);
+        $this->w('/poll', ['token' => $token]);
 
         $this->assertSame('budget', Conversation::latest('id')->first()->needs_rep);
         Http::assertNothingSent();
@@ -249,9 +249,9 @@ class WidgetTest extends ApiTestCase
 
     public function test_paused_brand_hides_the_chat_and_bad_tokens_are_rejected(): void
     {
-        $this->post('/poll', ['token' => str_repeat('x', 40)])->assertUnauthorized();
+        $this->w('/poll', ['token' => str_repeat('x', 40)])->assertUnauthorized();
         Brand::where('public_key', self::KEY)->update(['status' => 'paused']);
-        $this->post('/session', ['page' => 'x'])->assertNotFound();
+        $this->w('/session', ['page' => 'x'])->assertNotFound();
     }
 
     public function test_plan_floor_must_not_be_above_the_price(): void
