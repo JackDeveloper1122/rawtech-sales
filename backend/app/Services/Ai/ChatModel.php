@@ -137,7 +137,7 @@ class ChatModel
         $res = null;
         foreach ([['thinkingBudget' => 0], ['thinkingLevel' => 'minimal'], ['thinkingLevel' => 'low'], null] as $thinking) {
             $res = $send($thinking);
-            if (! ($res->status() === 400 && str_contains(strtolower((string) $res->json('error.message')), 'think'))) {
+            if ($res->status() !== 400) { // 400 = this model doesn't accept that thinking setting; try the next
                 break;
             }
         }
