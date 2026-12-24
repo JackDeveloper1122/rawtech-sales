@@ -48,6 +48,7 @@ class WidgetTest extends ApiTestCase
         $token = $res->json('token');
         $this->assertSame(40, strlen($token));
         $this->assertSame('Senior Book Consultant', $res->json('title'));
+        $this->assertSame('Chat Now', $res->json('header'));
         $this->assertStringNotContainsStringIgnoringCase(' AI', json_encode($res->json()));
 
         $again = $this->w('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();
@@ -248,6 +249,15 @@ class WidgetTest extends ApiTestCase
         $this->putJson('/api/settings/ai', ['monthly_budget_usd' => 100])->assertOk()->assertJsonPath('budget.level', 'ok');
     }
 
+    public function test_visitor_can_end_the_chat(): void
+    {
+        $this->fakeClaude(['messages' => ['ok']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hello']);
+        $this->w('/end', ['token' => $token])->assertOk();
+        $this->assertSame('closed', Conversation::latest('id')->first()->status);
+    }
+
     public function test_paused_brand_hides_the_chat_and_bad_tokens_are_rejected(): void
     {
         $this->w('/poll', ['token' => str_repeat('x', 40)])->assertUnauthorized();
@@ -277,24 +287,31 @@ class WidgetTest extends ApiTestCase
         $this->assertSame('213-555-0199', $v->phone);
     }
 
-    public function test_agent_always_asks_for_name_then_email_and_phone(): void
+    public function test_contact_details_are_asked_at_the_right_moment(): void
     {
         $reply = fn (array $r) => ['content' => [['type' => 'text', 'text' => json_encode($r)]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]];
         Http::fake(['api.anthropic.com/*' => Http::sequence()
-            ->push($reply(['messages' => ['Nice, what genre is it?'], 'handoff' => null]))
-            ->push($reply(['messages' => ['Nice to meet you Ann! Is this your first book?'], 'contact' => ['name' => 'Ann'], 'handoff' => null]))]);
+            ->push($reply(['messages' => ['Nice! What genre is it?']]))
+            ->push($reply(['messages' => ['Fantasy, love it. Is this your first book.']]))
+            ->push($reply(['messages' => ['Nice to meet you Ann! Our plans start at $299.'], 'contact' => ['name' => 'Ann']]))]);
         $token = $this->start();
-        $this->w('/messages', ['token' => $token, 'text' => 'hi i want to publish my book']);
-        $this->travel(10)->seconds();
-        $this->w('/poll', ['token' => $token]);
-        $chat = Conversation::latest('id')->first();
-        $this->assertSame('May I know your name, please?', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
+        $chat = fn () => Conversation::latest('id')->first();
+        $last = fn () => $chat()->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body');
+        $say = function (string $text) use ($token) {
+            $this->travel(30)->seconds();
+            $this->w('/messages', ['token' => $token, 'text' => $text]);
+            $this->travel(10)->seconds();
+            $this->w('/poll', ['token' => $token]);
+        };
 
-        $this->travel(30)->seconds();
-        $this->w('/messages', ['token' => $token, 'text' => 'Ann. its a fantasy novel']);
-        $this->travel(10)->seconds();
-        $this->w('/poll', ['token' => $token]);
-        $this->assertStringContainsString('email and contact number', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
+        $say('hi i want to publish my book');
+        $this->assertSame('Nice! What genre is it?', $last(), 'no ask in the first reply');
+
+        $say('its a fantasy novel');
+        $this->assertSame('May I know your name, by the way?', $last());
+
+        $say('Ann. how much does it cost?');
+        $this->assertStringContainsString('email and contact number', $last(), 'asked when price comes up');
     }
 
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void

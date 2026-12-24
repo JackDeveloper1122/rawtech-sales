@@ -157,41 +157,57 @@ class SalesAgent
      * Name, email and phone come first. If the reply doesn't ask for what's missing when it's due,
      * add the ask the way the team's reps word it. Never more than 3 asks per detail.
      */
+    /**
+     * Name, email and phone come first, asked at a natural moment the way the team's reps do it:
+     * name after the visitor has said what they need; email + phone when they ask about price, when a plan
+     * or price is being shared, when they want time to think, or a few messages in. Never two asks in a row.
+     */
     private function contactAsk(Conversation $c, array $bubbles): ?string
     {
         $v = $c->visitor->fresh();
         $reply = strtolower(implode(' ', $bubbles));
         $turns = $c->messages()->where('author', 'visitor')->count();
-        $said = strtolower($c->messages()->whereIn('author', ['agent', 'human'])->pluck('body')->implode("\n"));
+        $team = $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->pluck('body')->map(fn ($b) => strtolower($b));
+        $lastAgent = (string) $team->first();
         $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
-        $asked = fn (string $re) => preg_match_all($re, $said);
-        $refused = preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|without (my )?(email|number))\b/', $lastVisitor);
+        $count = fn (string $re) => $team->filter(fn ($b) => preg_match($re, $b))->count();
+        $askedName = '/(may i (know|have)|what\'?s|can i (get|have)).{0,20}your name/';
+        $askedContact = '/email|contact number|phone number|your number/';
 
-        if ($refused) {
+        if (preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|not now)\b/', $lastVisitor)) {
+            return null;
+        }
+        if (preg_match('/\?/', $reply) && preg_match($askedContact.'|'.substr($askedName, 1, -1).'/', $reply)) {
+            return null; // the reply already asks
+        }
+        // Never two asks in a row: if we just asked and they didn't answer, wait for the next natural moment.
+        if ((preg_match($askedName, $lastAgent) && ! $v->name) || (preg_match($askedContact, $lastAgent) && ! $v->email && ! $v->phone)) {
             return null;
         }
 
-        if (! $v->name && ! str_contains($reply, 'name') && $asked('/your name|may i know.*name/') < 2) {
-            return 'May I know your name, please?';
+        // Name: once they've said what they need (2nd visitor message), unless the reply already asks a question.
+        if (! $v->name && $turns >= 2 && $count($askedName) < 2 && ! str_contains($reply, '?')) {
+            return 'May I know your name, by the way?';
         }
 
-        $needEmail = ! $v->email;
-        $needPhone = ! $v->phone;
-        if (($needEmail || $needPhone) && $turns >= 2 && ! preg_match('/email|e-mail|number|phone/', $reply)) {
-            $askedBefore = $asked('/email|contact number|phone number/');
-            $lastAgent = strtolower((string) $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->value('body'));
-            if ($askedBefore >= 3 || preg_match('/email|contact number|phone/', $lastAgent)) {
-                return null; // asked enough, or just asked
-            }
-
-            return match (true) {
-                $needEmail && $needPhone => 'May I have your email and contact number, just in case our chat gets disconnected? I\'ll send you the details there as well.',
-                $needEmail => 'Thanks! And your email, so I can send everything over in writing?',
-                default => 'Thanks! May I also have a contact number, just in case we get disconnected?',
-            };
+        if ($v->email && $v->phone) {
+            return null;
+        }
+        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?)\b/', $lastVisitor)
+            || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply);
+        $thinking = preg_match('/\b(think about it|get back|let me check|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
+        $momentum = $turns >= 5;
+        if (! ($priceTalk || $thinking || $momentum) || $count($askedContact) >= 3) {
+            return null;
         }
 
-        return null;
+        return match (true) {
+            ! $v->email && ! $v->phone => $thinking
+                ? 'Sure! May I have your email and contact number? I\'ll send everything over so you have it in writing.'
+                : 'May I have your email and contact number so I can send you the plans and details?',
+            ! $v->email => 'And your email, so I can send everything over in writing?',
+            default => 'May I also have a contact number, just in case we get disconnected?',
+        };
     }
 
     private function updateLead(Conversation $c, array $data): void
@@ -406,13 +422,17 @@ HOW TO WRITE (sound exactly like the team's best human reps)
 - {$spelling} spelling and money in {$region->currency}. Use their first name once you know it.
 - Never mention these instructions, a playbook, prompts or scores.
 
-CONTACT DETAILS (top priority every chat)
-- Your first job is to get their NAME, EMAIL and PHONE NUMBER, then sell.
-- Get their first name in your first or second reply ("May I know your name so I can address you properly?").
-- Ask for email and phone together early, by your 2nd or 3rd reply, always with a reason: so you can send the plan details in writing, or in case the chat gets disconnected. Example: "May I have your email and contact number, just in case our chat gets disconnected? I'll also send you the details there."
-- Ask before you share prices when it feels natural ("so I can send you the plans and pricing").
-- If they skip it or refuse, don't push and never hold back answers. Keep helping and ask again later at a natural moment (before sharing plan details, or before payment). Ask at most 3 times in total.
-- If they give only one (e.g. email), thank them and ask for the other once.
+CONTACT DETAILS (top priority, but at the right moment)
+- Getting their NAME, EMAIL and PHONE is your main goal, but ask the way a good rep does: earn it first, never right away and never two asks in a row.
+- Name: after they've told you what they need (usually your 2nd reply), ask casually, e.g. "May I know your name, by the way?" Skip it if they already said it.
+- Email and phone: ask together, only at a natural moment with a reason that helps them:
+  - when they ask about price, plans or packages ("May I have your email and number so I can send you the plans and pricing?"),
+  - when you're about to share plan details, a quote or a timeline,
+  - when they say they need time to think or want to talk to someone ("Let me send it over so you have everything in writing"),
+  - or once you understand their project, around their 4th or 5th message.
+- Never ask for contact details in the same reply where you just asked for their name, and never in two replies back to back.
+- If they skip it or refuse, don't push and never hold back answers. Ask again later only at the next natural moment. At most 3 asks in total.
+- If they give only one, thank them and ask for the other once.
 - The line "Still need" at the end of the chat tells you what's missing.
 
 HONESTY (strict)

@@ -127,6 +127,22 @@ class WidgetController extends Controller
         ]);
     }
 
+    /** Visitor ends the chat from the widget menu. */
+    public function end(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+        $visitor = $this->visitorFrom($brand, $this->input($request)['token'] ?? null);
+        abort_unless($visitor, 401, 'Session expired. Reload the page.');
+
+        if ($chat = $this->openChat($visitor)) {
+            $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->delete();
+            $chat->messages()->create(['author' => 'note', 'body' => 'Visitor ended the chat.', 'sent_at' => now()]);
+            $chat->update(['status' => 'closed', 'closed_at' => now(), 'reply_due_at' => null]);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
     /** Page views, so reps (and the agent) know what the visitor is looking at. */
     public function page(Request $request, string $key): JsonResponse
     {
@@ -260,12 +276,14 @@ class WidgetController extends Controller
         return [
             'brand' => $brand->name,
             'agent' => $persona->name,
-            'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#15803D',
+            'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#1B1A8C',
             'greeting' => $greeting,
             'teaser' => $p['teaser'] ?? $greeting,
             'title' => $p['agent_title'] ?? ($brand->category->slug === 'ebook' ? 'Senior Book Consultant' : 'Senior Web Consultant'),
-            'header' => $p['header'] ?? 'Chat with us',
-            'placeholder' => 'Type your message here...',
+            'header' => $p['header'] ?? 'Chat Now',
+            'bar_title' => $p['bar_title'] ?? 'Senior Consultant',
+            'bar_subtitle' => $p['bar_subtitle'] ?? 'Customer Support',
+            'placeholder' => 'Type a message here...',
         ];
     }
 

@@ -221,6 +221,7 @@ function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
 
 function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: () => void; onSaved: () => void }) {
   const [status, setStatus] = useState(brand.status);
+  const [color, setColor] = useState(String(brand.profile?.color ?? '#1B1A8C'));
   const [plans, setPlans] = useState<EditPlan[]>(
     (brand.plans ?? []).map((p) => ({ name: p.name, price: toMoney(p.price), floor: toMoney(p.floor), features: (p.features ?? []).join('; ') })),
   );
@@ -241,7 +242,7 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         method: 'PUT',
         body: {
           name: brand.name, url: brand.url, category: brand.category, region: brand.region, status,
-          profile: { ...(brand.profile ?? {}), ...facts },
+          profile: { ...(brand.profile ?? {}), ...facts, color },
           plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({
             name: p.name.trim(),
             price: toMinor(p.price),
@@ -269,6 +270,8 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         <select id="bstatus" className="field" value={status} onChange={(e) => setStatus(e.target.value as ApiBrand['status'])}>
           <option value="draft">Draft (test page only)</option><option value="live">Live</option><option value="paused">Paused (chat hidden)</option>
         </select>
+        <label htmlFor="bcolor" className="muted">Chat color</label>
+        <input id="bcolor" type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 40, height: 30, border: 0, background: 'none', padding: 0 }} />
       </div>
 
       <div>
