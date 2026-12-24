@@ -220,15 +220,31 @@ class SalesAgent
         $thinking = preg_match('/\b(think about it|get back|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
         $contactOk = $priceTalk || $thinking || $turns >= 4;
 
-        $kept = array_values(array_filter($bubbles, function ($b) use ($turns, $contactOk) {
-            $l = strtolower($b);
+        $tooEarly = function (string $sentence) use ($turns, $contactOk): bool {
+            $l = strtolower($sentence);
             $asksName = preg_match('/(may i (know|have)|what\'?s|can i (get|have)).{0,20}your name/', $l);
             $asksContact = preg_match('/(may i|can i|could i|could you|can you).{0,40}(email|contact number|phone|your number)/', $l);
 
-            return ! (($asksName && $turns < 2) || ($asksContact && ! $contactOk));
-        }));
+            return ($asksName && $turns < 2) || ($asksContact && ! $contactOk);
+        };
 
-        return $kept ?: $bubbles;
+        $kept = [];
+        foreach ($bubbles as $b) {
+            // Cut only the asking sentence, keep the rest of the bubble.
+            $sentences = preg_split('/(?<=[.!?])\s+/', trim($b)) ?: [$b];
+            $left = trim(implode(' ', array_filter($sentences, fn ($x) => ! $tooEarly($x))));
+            if ($left !== '') {
+                $kept[] = $left;
+            }
+        }
+        if ($kept === []) {
+            return [$turns < 2 ? 'Sounds great! What is your book about?' : 'Got it! Tell me a bit more about your project?'];
+        }
+        if (! preg_match('/\?/', implode(' ', $kept)) && $turns < 2) {
+            $kept[] = 'What is your book about?'; // keep the conversation going without asking for details yet
+        }
+
+        return $kept;
     }
 
     private function updateLead(Conversation $c, array $data): void
