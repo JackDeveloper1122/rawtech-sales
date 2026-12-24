@@ -241,6 +241,7 @@ class SalesAgent
             return [$turns < 2 ? 'Sounds great! What is your book about?' : 'Got it! Tell me a bit more about your project?'];
         }
         if (! preg_match('/\?/', implode(' ', $kept)) && $turns < 2) {
+            $kept = array_slice($kept, 0, 2);
             $kept[] = 'What is your book about?'; // keep the conversation going without asking for details yet
         }
 
