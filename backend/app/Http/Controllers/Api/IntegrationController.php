@@ -9,6 +9,7 @@ use App\Services\Zendesk\ZendeskClient;
 use App\Services\Zendesk\ZendeskImporter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -153,30 +154,74 @@ class IntegrationController extends Controller
         ]);
     }
 
-    /** Re-mark won / lost after the sold tags change (cheap: uses stored tags and rep message counts). */
+    /** Re-mark won / lost after the sold tags change (uses stored tags and rep message counts). */
     private function reoutcome(Integration $integration): void
     {
         $won = $integration->wonTags();
-        $integration->chats()->select(['id', 'tags', 'agent_message_count', 'outcome'])->chunkById(1000, function ($chats) use ($won) {
-            foreach ($chats as $c) {
-                $outcome = array_intersect(array_map('strtolower', $c->tags ?? []), $won) ? 'won' : ($c->agent_message_count > 0 ? 'lost' : 'unknown');
-                if ($outcome !== $c->outcome) {
-                    $c->update(['outcome' => $outcome]);
-                }
-            }
+        DB::transaction(function () use ($integration, $won) {
+            $base = fn () => DB::table('zendesk_chats')->where('integration_id', $integration->id);
+            $base()->update(['outcome' => DB::raw("case when agent_message_count > 0 then 'lost' else 'unknown' end")]);
+            // Only chats that have tags can be won; check those in PHP (tags are JSON).
+            $base()->whereNotNull('tags')->where('tags', '!=', '[]')->select('id', 'tags')->orderBy('id')
+                ->chunk(2000, function ($rows) use ($won) {
+                    $ids = $rows->filter(fn ($r) => array_intersect(array_map('strtolower', json_decode($r->tags, true) ?: []), $won))->pluck('id');
+                    if ($ids->isNotEmpty()) {
+                        DB::table('zendesk_chats')->whereIn('id', $ids)->update(['outcome' => 'won']);
+                    }
+                });
         });
     }
 
-    /** Apply the e-book / website choices to every stored chat (cheap: no transcript parsing). */
+    /**
+     * Apply the e-book / website choices to every stored chat with a few bulk updates
+     * (same order as Integration::categoryFor: website choice, then department, then the word guess).
+     */
     private function recategorize(Integration $integration): void
     {
-        $integration->chats()->select(['id', 'department', 'site', 'guess', 'category'])->chunkById(1000, function ($chats) use ($integration) {
-            foreach ($chats as $c) {
-                $category = $integration->categoryFor($c->department, $c->site, $c->guess);
-                if ($category !== $c->category) {
-                    $c->update(['category' => $category]);
+        $chats = fn () => DB::table('zendesk_chats')->where('integration_id', $integration->id);
+
+        DB::transaction(function () use ($integration, $chats) {
+            if ($integration->category !== 'mixed') {
+                $chats()->update(['category' => $integration->category]);
+
+                return;
+            }
+
+            $sites = $integration->site_categories ?? [];
+            $depts = $integration->department_categories ?? [];
+            $chats()->update(['category' => null]);
+
+            foreach (['ebook', 'website'] as $cat) {
+                $list = array_keys(array_filter($sites, fn ($c) => $c === $cat));
+                foreach (array_chunk($list, 500) as $chunk) {
+                    $chats()->whereIn('site', $chunk)->update(['category' => $cat]);
                 }
             }
+
+            // Not decided by a website choice (including "skip"): the department decides, then the words.
+            $undecidedBySite = function ($q) use ($sites) {
+                $q->whereNull('site');
+                if ($sites) {
+                    $q->orWhereNotIn('site', array_keys($sites));
+                }
+            };
+
+            foreach (['ebook', 'website'] as $cat) {
+                $list = array_keys(array_filter($depts, fn ($c) => $c === $cat));
+                if ($list) {
+                    $chats()->where($undecidedBySite)->whereIn('department', $list)->update(['category' => $cat]);
+                }
+            }
+
+            $chats()->where($undecidedBySite)
+                ->where(function ($q) use ($depts) {
+                    $q->whereNull('department');
+                    if ($depts) {
+                        $q->orWhereNotIn('department', array_keys($depts));
+                    }
+                })
+                ->whereIn('guess', ['ebook', 'website'])
+                ->update(['category' => DB::raw('guess')]);
         });
     }
 

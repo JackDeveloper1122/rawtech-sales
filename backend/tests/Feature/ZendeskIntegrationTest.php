@@ -199,6 +199,16 @@ class ZendeskIntegrationTest extends ApiTestCase
         $res = $this->putJson("/api/integrations/{$integration->id}", ['site_categories' => ['pagecraftbooks.co.uk' => 'ebook', 'webcraft.co.uk' => 'website']])->assertOk();
         $this->assertSame(['ebook' => 3, 'website' => 2, 'unsorted' => 1], $res->json('by_category'));
 
+        // Bulk update matches the per-chat rule for every chat.
+        $fresh = $integration->fresh();
+        foreach ($fresh->chats as $c) {
+            $this->assertSame($fresh->categoryFor($c->department, $c->site, $c->guess), $c->category, "chat {$c->zendesk_id}");
+        }
+
+        // Skipping a site removes its chats, even ones whose words look like e-book.
+        $res = $this->putJson("/api/integrations/{$integration->id}", ['site_categories' => ['pagecraftbooks.co.uk' => 'skip']])->assertOk();
+        $this->assertSame(['ebook' => 1, 'website' => 2, 'unsorted' => 3], $res->json('by_category'));
+
         // Single-category account: everything goes to that brain.
         $this->putJson("/api/integrations/{$integration->id}", ['category' => 'website'])->assertOk()
             ->assertJsonPath('by_category.website', 6);

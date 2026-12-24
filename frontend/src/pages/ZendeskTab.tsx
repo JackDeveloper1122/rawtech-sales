@@ -188,12 +188,17 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
     }
   };
 
+  const [saving, setSaving] = useState(false);
   const update = async (body: Record<string, unknown>) => {
+    setSaving(true);
+    setError(null);
     try {
       await api(`/integrations/${c.id}`, { method: 'PUT', body });
       await reload();
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -298,6 +303,8 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
               <option value="mixed">Both, by department</option>
             </select>
             <div className="zd-sorted">
+              {saving && <span className="muted">Saving…</span>}
+              {error && <span className="tone-lost" role="alert">{error}</span>}
               <span>Sorted: <b>{c.by_category.ebook}</b> e-book · <b>{c.by_category.website}</b> website · <b>{c.by_category.unsorted}</b> not sorted</span>
               <button type="button" className="btn btn--link" disabled={syncing} onClick={() => { void reread(); }}>Re-read chats</button>
             </div>
@@ -311,8 +318,8 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
                         <div className="zd-sorted">
                           <span className="muted">Pick what each website sells. Chats from that site train that agent.</span>
                           {pending.length > 0 && (
-                            <button type="button" className="btn" onClick={() => { void update({ site_categories: Object.fromEntries(pending) }); }}>
-                              Use suggestions for {pending.length} site{pending.length === 1 ? '' : 's'}
+                            <button type="button" className="btn" disabled={saving} onClick={() => { void update({ site_categories: Object.fromEntries(pending) }); }}>
+                              {saving ? 'Saving…' : `Use suggestions for ${pending.length} site${pending.length === 1 ? '' : 's'}`}
                             </button>
                           )}
                         </div>
@@ -322,7 +329,7 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
                       {Object.entries(c.sites).map(([site, n]) => (
                         <label key={site} className="zd-dept">
                           <span className="cell-ellipsis" style={{ maxWidth: 220 }} title={site}>{site} <span className="faint">({n})</span></span>
-                          <select className={`field${!c.site_categories[site] && c.site_suggestions[site] ? ' field--suggested' : ''}`} value={c.site_categories[site] ?? ''} onChange={(e) => { void update({ site_categories: { [site]: e.target.value } }); }} aria-label={`Category for ${site}`}>
+                          <select disabled={saving} className={`field${!c.site_categories[site] && c.site_suggestions[site] ? ' field--suggested' : ''}`} value={c.site_categories[site] ?? ''} onChange={(e) => { void update({ site_categories: { [site]: e.target.value } }); }} aria-label={`Category for ${site}`}>
                             <option value="" disabled>{c.site_suggestions[site] ? `${c.site_suggestions[site] === 'ebook' ? 'E-book' : 'Website'}?` : 'Choose…'}</option>
                             <option value="ebook">E-book</option>
                             <option value="website">Website</option>
