@@ -29,6 +29,8 @@
         <li>"Ok I'm ready, how do I pay?" (it should hand the chat to a rep)</li>
       </ul>
       <p>Watch the same chat live in the dashboard: <b>Visitors</b> or <b>Home</b>. Click Take over to reply as a rep.</p>
+      <p><button type="button" id="fresh" style="padding:8px 14px;border-radius:8px;border:1px solid #cfd5db;background:#fff;cursor:pointer;font:inherit">Start a fresh chat</button>
+        <span style="color:#6b7280;font-size:13px">Forgets this browser's chat and starts as a brand new visitor.</span></p>
       <p class="warn" id="note"></p>
     </div>
   </main>
@@ -36,6 +38,13 @@
     (function () {
       var q = new URLSearchParams(location.search);
       var brand = q.get('brand');
+      function forget() {
+        ['token', 'open', 'teased'].forEach(function (k) {
+          try { localStorage.removeItem('rtchat_' + brand + k); sessionStorage.removeItem('rtchat_' + brand + k); } catch (e) {}
+        });
+      }
+      document.getElementById('fresh').onclick = function () { forget(); location.reload(); };
+      if (q.get('fresh')) { forget(); q.delete('fresh'); history.replaceState(null, '', '?' + q.toString()); }
       if (!brand) { document.getElementById('note').textContent = 'Add ?brand=BRAND_KEY to the address (copy the key from Brands in the dashboard).'; return; }
       document.getElementById('title').textContent = 'Chat test page · ' + brand;
       document.getElementById('note').textContent = 'Use test chats only while the free Gemini key is connected.';
