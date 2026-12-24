@@ -285,14 +285,14 @@ class WidgetTest extends ApiTestCase
         $this->travel(10)->seconds();
         $this->w('/poll', ['token' => $token]);
         $chat = Conversation::latest('id')->first();
-        $this->assertSame('May I know your name, please?', $chat->messages()->where('author', 'agent')->latest('id')->value('body'));
+        $this->assertSame('May I know your name, please?', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
 
         $this->fakeClaude(['messages' => ['Nice to meet you Ann! Is this your first book?'], 'contact' => ['name' => 'Ann'], 'handoff' => null]);
         $this->travel(30)->seconds();
         $this->w('/messages', ['token' => $token, 'text' => 'Ann. its a fantasy novel']);
         $this->travel(10)->seconds();
         $this->w('/poll', ['token' => $token]);
-        $this->assertStringContainsString('email and contact number', $chat->messages()->where('author', 'agent')->latest('id')->value('body'));
+        $this->assertStringContainsString('email and contact number', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
     }
 
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void

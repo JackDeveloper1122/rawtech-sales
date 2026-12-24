@@ -163,7 +163,7 @@ class SalesAgent
         $reply = strtolower(implode(' ', $bubbles));
         $turns = $c->messages()->where('author', 'visitor')->count();
         $said = strtolower($c->messages()->whereIn('author', ['agent', 'human'])->pluck('body')->implode("\n"));
-        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->latest('id')->value('body'));
+        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
         $asked = fn (string $re) => preg_match_all($re, $said);
         $refused = preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|without (my )?(email|number))\b/', $lastVisitor);
 
@@ -179,7 +179,7 @@ class SalesAgent
         $needPhone = ! $v->phone;
         if (($needEmail || $needPhone) && $turns >= 2 && ! preg_match('/email|e-mail|number|phone/', $reply)) {
             $askedBefore = $asked('/email|contact number|phone number/');
-            $lastAgent = strtolower((string) $c->messages()->whereIn('author', ['agent', 'human'])->latest('id')->value('body'));
+            $lastAgent = strtolower((string) $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->value('body'));
             if ($askedBefore >= 3 || preg_match('/email|contact number|phone/', $lastAgent)) {
                 return null; // asked enough, or just asked
             }
@@ -291,7 +291,7 @@ class SalesAgent
         if (in_array($stage, ['pricing', 'objection', 'closing'], true) || $c->visitor->lead_score >= 50) {
             return true;
         }
-        $last = (string) $c->messages()->where('author', 'visitor')->latest('sent_at')->latest('id')->value('body');
+        $last = (string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body');
 
         return (bool) preg_match('/\b(price|pricing|cost|how much|budget|discount|cheaper|expensive|afford|pay|payment|refund|guarantee|deposit|plan|package)\b/i', $last);
     }
