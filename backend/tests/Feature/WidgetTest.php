@@ -270,9 +270,9 @@ class WidgetTest extends ApiTestCase
         $short = Timing::typing('ok!');
         $long = Timing::typing(str_repeat('a', 300));
         $this->assertGreaterThanOrEqual(1.2, $short);
-        $this->assertLessThanOrEqual(14.8, $long);
+        $this->assertLessThanOrEqual(8.6, $long);
         $this->assertGreaterThan($short, $long);
-        $this->assertLessThanOrEqual(9.0, Timing::readDelay(str_repeat('x', 2000)));
+        $this->assertLessThanOrEqual(6.0, Timing::readDelay(str_repeat('x', 2000)));
 
         $offsets = Timing::schedule(['first bubble', 'second one here']);
         $this->assertCount(2, $offsets);
