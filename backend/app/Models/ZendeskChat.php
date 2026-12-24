@@ -15,6 +15,7 @@ class ZendeskChat extends Model
             'agent_names' => 'array',
             'tags' => 'array',
             'transcript' => 'array',
+            'link_hosts' => 'array',
             'started_at' => 'datetime',
         ];
     }
