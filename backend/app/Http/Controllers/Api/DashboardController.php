@@ -28,15 +28,19 @@ class DashboardController extends Controller
         $attention = Conversation::where('status', 'open')
             ->with('visitor', 'brand', 'persona', 'rep')
             ->where(fn ($q) => $q->whereNotNull('pending_approval')
+                ->orWhereNotNull('needs_rep')
                 ->orWhereHas('visitor', fn ($v) => $v->where('lead_score', '>=', 80)))
             ->latest('updated_at')->limit(20)->get()
             ->map(fn (Conversation $c) => [
                 'conversation_id' => $c->id,
                 'visitor_id' => $c->visitor->public_id,
                 'visitor' => $c->visitor->displayName(),
-                'why' => $c->pending_approval
-                    ? 'Price approval: '.$c->pending_approval['formatted'].' custom package'
-                    : 'Hot lead ('.$c->visitor->lead_score.'), ready to buy',
+                'why' => match (true) {
+                    (bool) $c->pending_approval => 'Price approval: '.$c->pending_approval['formatted'].' '.($c->pending_approval['lines'][0]['label'] ?? 'custom package'),
+                    (bool) $c->needs_rep => $c->needs_rep_note ?: 'Needs a rep',
+                    default => 'Hot lead ('.$c->visitor->lead_score.'), ready to buy',
+                },
+                'kind' => $c->pending_approval ? 'approval' : ($c->needs_rep ?: 'hot'),
                 'brand' => $c->brand->name,
                 'served_by' => $c->servedBy(),
                 'waiting_since' => $c->updated_at->toIso8601String(),

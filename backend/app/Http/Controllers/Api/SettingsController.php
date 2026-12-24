@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Presenters\Present;
 use App\Models\AgentPersona;
+use App\Models\AppSetting;
+use App\Services\Ai\Budget;
+use App\Services\Ai\ChatModel;
 use App\Models\Category;
 use App\Models\PricingRule;
 use App\Models\Region;
@@ -89,6 +92,38 @@ class SettingsController extends Controller
         $shortcut = Shortcut::updateOrCreate(['trigger' => $data['trigger']], ['body' => $data['body']]);
 
         return response()->json($shortcut->only('id', 'trigger', 'body'));
+    }
+
+    /** Live agent status: which AI is connected, models, and this month's spend against the budget. */
+    public function ai(ChatModel $model, Budget $budget): JsonResponse
+    {
+        return response()->json($this->aiState($model, $budget));
+    }
+
+    public function updateAi(Request $request, ChatModel $model, Budget $budget): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate(['monthly_budget_usd' => ['required', 'numeric', 'min:0', 'max:10000']]);
+        AppSetting::put('ai_monthly_budget_usd', round((float) $data['monthly_budget_usd'], 2));
+
+        return response()->json($this->aiState($model, $budget));
+    }
+
+    private function aiState(ChatModel $model, Budget $budget): array
+    {
+        $provider = $model->provider();
+
+        return [
+            'provider' => $provider,
+            'provider_label' => match ($provider) {
+                'anthropic' => 'Claude (paid key)',
+                'gemini' => 'Gemini free key (test chats only)',
+                default => 'Not connected',
+            },
+            'chat_model' => $model->model('chat'),
+            'smart_model' => $model->model('smart'),
+            'budget' => $budget->summary(),
+        ];
     }
 
     private function admin(Request $request): void

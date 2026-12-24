@@ -12,7 +12,7 @@ class Conversation extends Model
 
     protected function casts(): array
     {
-        return ['pending_approval' => 'array', 'closed_at' => 'datetime'];
+        return ['pending_approval' => 'array', 'closed_at' => 'datetime', 'reply_due_at' => 'datetime', 'hot_at' => 'datetime'];
     }
 
     public function visitor(): BelongsTo

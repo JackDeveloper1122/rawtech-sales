@@ -1,0 +1,283 @@
+<?php
+
+namespace App\Http\Controllers\Widget;
+
+use App\Http\Controllers\Controller;
+use App\Models\Brand;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\Visitor;
+use App\Services\AgentResolver;
+use App\Services\Ai\SalesAgent;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+/**
+ * Public API for the chat widget on brand sites. The visitor holds a random token (kept in
+ * the browser); only its hash is stored. Bodies are sent as text/plain JSON so no CORS preflight is needed.
+ */
+class WidgetController extends Controller
+{
+    private const COLORS = ['#C0392B', '#2E7D4F', '#1F4E79', '#8E44AD', '#D35400', '#16A085', '#7F8C8D', '#2C3E50'];
+
+    public function __construct(private SalesAgent $agent, private AgentResolver $resolver) {}
+
+    public function config(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+
+        return response()->json($this->settings($brand));
+    }
+
+    /** Start or resume the visitor's session; returns settings and the current chat. */
+    public function session(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+        $in = $this->input($request);
+
+        $visitor = $this->visitorFrom($brand, $in['token'] ?? null);
+        $token = null;
+        if (! $visitor) {
+            $token = Str::random(40);
+            $visitor = Visitor::create([
+                'public_id' => $this->newPublicId(),
+                'brand_id' => $brand->id,
+                'token_hash' => hash('sha256', $token),
+                'color' => self::COLORS[array_rand(self::COLORS)],
+                'visits' => 1,
+                'path' => [],
+                'country' => $this->country($request),
+                'last_seen_at' => now(),
+            ]);
+        } elseif (! $visitor->last_seen_at || $visitor->last_seen_at->lt(now()->subMinutes(30))) {
+            $visitor->increment('visits');
+        }
+
+        $this->trackPage($visitor, $in, true);
+        $chat = $this->openChat($visitor);
+
+        return response()->json($this->settings($brand) + [
+            'token' => $token,
+            'visitor' => $visitor->public_id,
+            'messages' => $chat ? $this->delivered($chat, 0) : [],
+            'typing' => $chat ? $this->agent->isTyping($chat) : false,
+        ]);
+    }
+
+    public function send(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+        $in = $this->input($request);
+        $visitor = $this->visitorFrom($brand, $in['token'] ?? null);
+        abort_unless($visitor, 401, 'Session expired. Reload the page.');
+
+        $text = trim(strip_tags((string) ($in['text'] ?? '')));
+        abort_if($text === '' || mb_strlen($text) > 2000, 422, 'Message must be 1 to 2000 characters.');
+
+        $chat = $this->openChat($visitor);
+        if (! $chat) {
+            $persona = $this->resolver->persona($brand);
+            $chat = $visitor->conversations()->create([
+                'brand_id' => $brand->id,
+                'agent_persona_id' => $persona->id,
+                'user_id' => $this->resolver->coveringRep($brand)?->id,
+                'owner' => 'agent',
+            ]);
+            // The greeting the visitor saw becomes the first line of the transcript.
+            $chat->messages()->create(['author' => 'agent', 'body' => $this->settings($brand)['greeting'], 'sent_at' => now()->subSecond()]);
+        }
+        abort_if($chat->messages()->where('author', 'visitor')->count() >= 200, 429, 'This chat is very long. Please email us.');
+
+        $chat->messages()->create(['author' => 'visitor', 'body' => $text, 'sent_at' => now()]);
+        $chat->touch();
+        $visitor->update(['last_seen_at' => now()]);
+        $this->agent->queueReply($chat->fresh(), $text);
+
+        return response()->json([
+            'messages' => $this->delivered($chat, (int) ($in['after'] ?? 0)),
+            'typing' => false,
+        ]);
+    }
+
+    /** Called every few seconds while the widget is open. Also lets the agent answer when its reply is due. */
+    public function poll(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+        $in = $this->input($request);
+        $visitor = $this->visitorFrom($brand, $in['token'] ?? null);
+        abort_unless($visitor, 401, 'Session expired. Reload the page.');
+
+        if ($visitor->last_seen_at?->lt(now()->subSeconds(20))) {
+            $visitor->update(['last_seen_at' => now()]);
+        }
+
+        $chat = $this->openChat($visitor);
+        if (! $chat) {
+            return response()->json(['messages' => [], 'typing' => false]);
+        }
+
+        @set_time_limit(90);
+        $this->agent->tick($chat);
+        $chat->refresh();
+
+        return response()->json([
+            'messages' => $this->delivered($chat, (int) ($in['after'] ?? 0)),
+            'typing' => $this->agent->isTyping($chat),
+        ]);
+    }
+
+    /** Page views, so reps (and the agent) know what the visitor is looking at. */
+    public function page(Request $request, string $key): JsonResponse
+    {
+        $brand = $this->brand($request, $key);
+        $in = $this->input($request);
+        $visitor = $this->visitorFrom($brand, $in['token'] ?? null);
+        abort_unless($visitor, 401, 'Session expired. Reload the page.');
+
+        $this->trackPage($visitor, $in, false);
+
+        return response()->json(['ok' => true]);
+    }
+
+    // ── helpers ────────────────────────────────────────────────────────
+
+    private function brand(Request $request, string $key): Brand
+    {
+        $brand = Brand::with('region', 'category')->where('public_key', $key)->first();
+        abort_if(! $brand || $brand->status === 'paused', 404, 'Chat is not available.');
+        abort_unless($this->originAllowed($request, $brand), 403, 'This site is not allowed to use this chat.');
+
+        return $brand;
+    }
+
+    /** Only the brand's own site (any subdomain), the dashboard's test page, or localhost may embed the chat. */
+    private function originAllowed(Request $request, Brand $brand): bool
+    {
+        $origin = $request->headers->get('Origin');
+        if (! $origin || $origin === 'null') {
+            return true; // non-browser calls; protected by rate limits
+        }
+        $host = strtolower((string) parse_url($origin, PHP_URL_HOST));
+        $strip = fn (?string $h) => preg_replace('/^www\./', '', strtolower((string) $h));
+
+        $allowed = array_filter([
+            $strip(parse_url($brand->url, PHP_URL_HOST)),
+            $strip(parse_url(config('app.frontend_url'), PHP_URL_HOST)),
+            ...array_map($strip, (array) ($brand->profile['extra_domains'] ?? [])),
+        ]);
+
+        if (in_array($host, ['localhost', '127.0.0.1'], true)) {
+            return true;
+        }
+        foreach ($allowed as $domain) {
+            if ($strip($host) === $domain || str_ends_with($host, '.'.$domain)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Widget bodies arrive as text/plain JSON (no preflight) or normal JSON. */
+    private function input(Request $request): array
+    {
+        $data = $request->json()->all();
+        if (! $data) {
+            $data = json_decode((string) $request->getContent(), true) ?: [];
+        }
+
+        return is_array($data) ? $data : [];
+    }
+
+    private function visitorFrom(Brand $brand, mixed $token): ?Visitor
+    {
+        if (! is_string($token) || strlen($token) < 20) {
+            return null;
+        }
+
+        return Visitor::where('token_hash', hash('sha256', $token))->where('brand_id', $brand->id)->first();
+    }
+
+    private function openChat(Visitor $visitor): ?Conversation
+    {
+        return $visitor->conversations()->where('status', 'open')->latest()->first();
+    }
+
+    /** Messages the visitor can see now (team replies appear only once their typing time is over). */
+    private function delivered(Conversation $chat, int $after): array
+    {
+        $name = $chat->persona?->name ?? 'Support';
+
+        return $chat->messages()->whereIn('author', ['visitor', 'agent', 'human'])
+            ->where('id', '>', $after)->where('sent_at', '<=', now())
+            ->orderBy('sent_at')->orderBy('id')->get()
+            ->map(fn (Message $m) => [
+                'id' => $m->id,
+                'from' => $m->author === 'visitor' ? 'me' : 'agent',
+                'name' => $m->author === 'visitor' ? null : $name,
+                'text' => $m->body,
+                'at' => $m->sent_at->toIso8601String(),
+            ])->values()->all();
+    }
+
+    private function trackPage(Visitor $visitor, array $in, bool $arrival): void
+    {
+        $title = mb_substr(trim(strip_tags((string) ($in['title'] ?? ''))), 0, 120);
+        $url = mb_substr((string) ($in['page'] ?? ''), 0, 300);
+        $entry = $title ?: (parse_url($url, PHP_URL_PATH) ?: $url);
+        $path = $visitor->path ?? [];
+
+        if ($arrival && empty($path) && ($ref = (string) ($in['referrer'] ?? ''))) {
+            $refHost = parse_url($ref, PHP_URL_HOST);
+            if ($refHost && $refHost !== parse_url($url, PHP_URL_HOST)) {
+                $path[] = preg_replace('/^www\./', '', $refHost);
+            }
+        }
+        if ($entry && end($path) !== $entry) {
+            $path[] = $entry;
+        }
+
+        $seconds = (int) ($in['seconds'] ?? 0);
+        $visitor->update([
+            'path' => array_slice($path, -15),
+            'time_on_site' => $visitor->time_on_site + max(0, min(600, $seconds)),
+            'last_seen_at' => now(),
+        ]);
+    }
+
+    private function settings(Brand $brand): array
+    {
+        $persona = $this->resolver->persona($brand);
+        $p = $brand->profile ?? [];
+        $greeting = $p['greeting'] ?? ($brand->category->slug === 'ebook'
+            ? "Hi there! I'm {$persona->name} 👋 Are you looking for help with writing, publishing or marketing a book?"
+            : "Hey! I'm {$persona->name} 👋 Planning a new website or a redesign?");
+
+        return [
+            'brand' => $brand->name,
+            'agent' => $persona->name,
+            'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#15803D',
+            'greeting' => $greeting,
+            'teaser' => $p['teaser'] ?? $greeting,
+            'about_ai' => "{$persona->name} is an AI assistant for {$brand->name}. Our sales team reads these chats and can join at any time. Ask for a person whenever you like.",
+            'placeholder' => 'Type your message…',
+        ];
+    }
+
+    private function newPublicId(): string
+    {
+        do {
+            $id = 'v-'.random_int(1000000, 99999999);
+        } while (Visitor::where('public_id', $id)->exists());
+
+        return $id;
+    }
+
+    private function country(Request $request): ?string
+    {
+        $c = strtoupper((string) ($request->headers->get('CF-IPCountry') ?? ''));
+
+        return preg_match('/^[A-Z]{2}$/', $c) ? $c : null;
+    }
+}

@@ -108,15 +108,25 @@ jobs:
           ENV
           $SSH "cd ~/$APP_DIR && sed -i 's/^ *//; s#__HOME__#'\$HOME'#' .env && php artisan key:generate --force"
 
-      - name: Put API keys into the server .env
+      - name: Put API keys and settings into the server .env
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
-          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::notice::ANTHROPIC_API_KEY secret not set yet (chat reading stays off)."; exit 0; fi
-          # Sent over stdin so the key never appears in logs or the remote command line.
-          printf '%s\n' "$ANTHROPIC_API_KEY" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r K && grep -v "^ANTHROPIC_API_KEY=" .env > .env.tmp && printf "ANTHROPIC_API_KEY=%s\n" "$K" >> .env.tmp && chmod 600 .env.tmp && mv .env.tmp .env && echo set'
-          echo "::notice::Anthropic API key is set on the server."
+          # Sets NAME=value in the server .env, value sent over stdin so secrets never appear in logs or the remote command line.
+          setenv() { printf '%s\n' "$2" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r V && grep -v "^'"$1"'=" .env > .env.tmp; printf "%s=%s\n" "'"$1"'" "$V" >> .env.tmp && chmod 600 .env.tmp && mv .env.tmp .env'; }
+          setenv WIDGET_URL "https://rt-sales.websitedemolink.xyz"
+          for k in ANTHROPIC_API_KEY GEMINI_API_KEY; do
+            if [ -n "${!k}" ]; then setenv "$k" "${!k}"; echo "::notice::$k is set on the server."; else echo "$k not set"; fi
+          done
+          if [ -z "$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]; then echo "::notice::No AI key yet: the live agent stays off and chats go to reps."; fi
+
+      - name: Run the scheduler every minute (cron)
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          $SSH 'line="* * * * * cd $HOME/'"$APP_DIR"' && php artisan schedule:run >> /dev/null 2>&1"; (crontab -l 2>/dev/null | grep -v "schedule:run"; echo "$line") | crontab - && echo "cron set"' \
+            || echo "::warning::Could not set cron. Replies still work while the visitor has the page open."
 
       - name: Publish public files
         run: |
@@ -136,7 +146,7 @@ jobs:
           echo "::notice::$(echo "$out" | grep -E 'DONE|Nothing|INFO' | tail -3 | tr '\n' ' ')"
           # Admin login comes from repo secrets, sent over stdin so it never lands in a file or the logs.
           [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || { echo "::error::Add repo secrets ADMIN_EMAIL and ADMIN_PASSWORD, then re-run."; exit 1; }
-          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=DemoSeeder --force >/dev/null && echo seeded'
+          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=DemoSeeder --force >/dev/null && php artisan db:seed --class=LiveBrandsSeeder --force >/dev/null && echo seeded'
           $SSH "rm -rf ~/$APP_DIR.old"
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)

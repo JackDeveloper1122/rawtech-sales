@@ -20,7 +20,11 @@ class ConversationController extends Controller
     public function takeOver(Request $request, Conversation $conversation): JsonResponse
     {
         $this->ensureOpen($conversation);
-        $conversation->update(['owner' => 'human', 'user_id' => $request->user()->id]);
+        DB::transaction(function () use ($conversation, $request) {
+            // Drop AI bubbles still "being typed" so the rep's words are the next thing the visitor sees.
+            $conversation->messages()->where('author', 'agent')->where('sent_at', '>', now())->delete();
+            $conversation->update(['owner' => 'human', 'user_id' => $request->user()->id, 'reply_due_at' => null, 'needs_rep' => null, 'needs_rep_note' => null]);
+        });
 
         return $this->fresh($conversation);
     }
@@ -43,6 +47,7 @@ class ConversationController extends Controller
         $conversation->messages()->create([
             'author' => 'human', 'user_id' => $request->user()->id, 'body' => $data['text'], 'sent_at' => now(),
         ]);
+        $conversation->update(['needs_rep' => null, 'needs_rep_note' => null]);
         $conversation->touch();
 
         return $this->fresh($conversation);
@@ -71,9 +76,12 @@ class ConversationController extends Controller
                 'author' => 'note', 'user_id' => $request->user()->id, 'sent_at' => now(),
                 'body' => 'Approved '.$approval['formatted'].'.',
             ]);
-            // The AI agent sends the actual offer to the visitor (Phase 3). Until then it's recorded here.
+            // The agent reads the "Approved" note and tells the visitor straight away.
             $conversation->update([
                 'pending_approval' => null,
+                'needs_rep' => null,
+                'needs_rep_note' => null,
+                'reply_due_at' => $conversation->owner === 'agent' ? now() : null,
                 'user_id' => $conversation->user_id ?? $request->user()->id,
             ]);
         });
@@ -88,9 +96,13 @@ class ConversationController extends Controller
 
         $conversation->messages()->create([
             'author' => 'note', 'user_id' => $request->user()->id, 'sent_at' => now(),
-            'body' => 'Declined '.$conversation->pending_approval['formatted'].($data['reason'] ?? null ? ': '.$data['reason'] : '.'),
+            'body' => 'Declined '.$conversation->pending_approval['formatted'].($data['reason'] ?? null ? ': '.$data['reason'] : '.')
+                .' Offer the closest plan within the allowed prices instead.',
         ]);
-        $conversation->update(['pending_approval' => null]);
+        $conversation->update([
+            'pending_approval' => null, 'needs_rep' => null, 'needs_rep_note' => null,
+            'reply_due_at' => $conversation->owner === 'agent' ? now() : null,
+        ]);
 
         return $this->fresh($conversation);
     }
@@ -107,7 +119,10 @@ class ConversationController extends Controller
             'won_amount' => $data['outcome'] === 'won' ? $data['amount'] : null,
             'closed_at' => now(),
             'pending_approval' => null,
+            'reply_due_at' => null,
+            'needs_rep' => null,
         ]);
+        $conversation->messages()->where('author', 'agent')->where('sent_at', '>', now())->delete();
 
         return $this->fresh($conversation);
     }

@@ -1,0 +1,276 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AiUsage;
+use App\Models\Brand;
+use App\Models\Conversation;
+use App\Services\Ai\SalesAgent;
+use App\Services\Ai\Timing;
+use Illuminate\Support\Facades\Http;
+
+class WidgetTest extends ApiTestCase
+{
+    private const KEY = 'inkwell'; // US e-book demo brand (Emily)
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.anthropic.key' => 'test-key', 'services.gemini.key' => null, 'services.ai.provider' => 'auto']);
+    }
+
+    /** Fake Claude so every reply returns this JSON. */
+    private function fakeClaude(array $reply): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response([
+            'content' => [['type' => 'text', 'text' => json_encode($reply)]],
+            'usage' => ['input_tokens' => 1200, 'cache_read_input_tokens' => 3000, 'output_tokens' => 90],
+        ])]);
+    }
+
+    private function post(string $path, array $body, string $origin = 'https://inkwellwriters.com')
+    {
+        return $this->withHeaders(['Origin' => $origin])->postJson('/w/'.self::KEY.$path, $body);
+    }
+
+    private function start(): string
+    {
+        return $this->post('/session', ['page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing | Inkwell', 'referrer' => 'https://www.bing.com/'])
+            ->assertOk()->json('token');
+    }
+
+    public function test_session_starts_and_resumes_with_the_same_visitor(): void
+    {
+        $res = $this->post('/session', ['page' => 'https://inkwellwriters.com/', 'title' => 'Home'])->assertOk()
+            ->assertJsonPath('agent', 'Emily')
+            ->assertJsonPath('brand', 'Inkwell Writers')
+            ->assertJsonPath('messages', []);
+        $token = $res->json('token');
+        $this->assertSame(40, strlen($token));
+        $this->assertStringContainsString('AI assistant', $res->json('about_ai'));
+
+        $again = $this->post('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();
+        $this->assertNull($again->json('token'));
+        $this->assertSame($res->json('visitor'), $again->json('visitor'));
+        $this->assertSame(['Home', 'Pricing'], \App\Models\Visitor::where('public_id', $res->json('visitor'))->first()->path);
+    }
+
+    public function test_other_sites_cannot_use_the_brand_chat(): void
+    {
+        $this->post('/session', ['page' => 'https://evil.example/'], 'https://evil.example')->assertForbidden();
+        $this->post('/session', ['page' => 'https://blog.inkwellwriters.com/'], 'https://blog.inkwellwriters.com')->assertOk();
+        config(['app.frontend_url' => 'https://rt-sales.websitedemolink.xyz']);
+        $this->post('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk(); // dashboard test page
+    }
+
+    public function test_agent_replies_with_human_timing_and_scores_the_lead(): void
+    {
+        $this->fakeClaude([
+            'messages' => ['hey Sarah! congrats on finishing it', 'is this your first book?'],
+            'lead' => ['need' => 'Publish a finished novel', 'stage' => 'discovery', 'budget' => ''],
+            'contact' => ['name' => 'Sarah', 'email' => null, 'phone' => null],
+            'score' => 40,
+            'handoff' => null,
+        ]);
+        $token = $this->start();
+
+        $sent = $this->post('/messages', ['token' => $token, 'text' => 'hi im Sarah, my manuscript is finished and I want to publish it'])->assertOk();
+        $this->assertSame('agent', $sent->json('messages.0.from'));   // greeting
+        $this->assertSame('me', $sent->json('messages.1.from'));
+
+        $chat = Conversation::latest('id')->first();
+        $this->assertTrue($chat->reply_due_at->isFuture(), 'reply waits a few seconds, like a person reading');
+
+        // Too early: no AI call yet.
+        $this->post('/poll', ['token' => $token, 'after' => 0])->assertOk();
+        Http::assertNothingSent();
+
+        // After the reading delay the agent answers, but the bubbles appear only after "typing".
+        $this->travel(10)->seconds();
+        $poll = $this->post('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+            ->assertJsonPath('typing', true)
+            ->assertJsonPath('messages', []);
+        Http::assertSentCount(1);
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+
+        $this->travel(40)->seconds();
+        $poll = $this->post('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+            ->assertJsonPath('typing', false)
+            ->assertJsonCount(2, 'messages')
+            ->assertJsonPath('messages.0.name', 'Emily');
+
+        $visitor = $chat->visitor->fresh();
+        $this->assertSame('Sarah', $visitor->name);
+        $this->assertSame('Publish a finished novel', $visitor->lead['need']);
+        $this->assertGreaterThan(0, $visitor->lead_score);
+        $this->assertSame(1, AiUsage::count());
+        $this->assertGreaterThan(0, AiUsage::first()->cost_micros);
+
+        // The system prompt carries the honesty rules and the brand's plans.
+        Http::assertSent(fn ($req) => str_contains($req['system'][0]['text'], 'Never claim to be human')
+            && str_contains($req['system'][0]['text'], 'Inkwell Writers'));
+    }
+
+    public function test_quick_messages_get_one_reply(): void
+    {
+        $this->fakeClaude(['messages' => ['sure!'], 'handoff' => null]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'hi'])->assertOk();
+        $this->travel(1)->seconds();
+        $this->post('/messages', ['token' => $token, 'text' => 'how much is publishing?'])->assertOk();
+        $this->travel(15)->seconds();
+        $this->post('/poll', ['token' => $token])->assertOk();
+        $this->post('/poll', ['token' => $token])->assertOk();
+        Http::assertSentCount(1);
+    }
+
+    public function test_agent_never_claims_to_be_human(): void
+    {
+        $this->fakeClaude(['messages' => ["No I'm not a bot, I'm a real person :)", 'how can I help with your book?'], 'handoff' => null]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'is this ai?']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $bodies = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->all();
+        $this->assertNotContains("No I'm not a bot, I'm a real person :)", $bodies);
+        $this->assertContains('how can I help with your book?', $bodies);
+        $this->assertTrue(SalesAgent::deniesBeingAi('this is not AI'));
+        $this->assertFalse(SalesAgent::deniesBeingAi("I'm an AI assistant for Inkwell, a person can join anytime"));
+    }
+
+    public function test_price_below_the_floor_goes_to_a_rep(): void
+    {
+        $brand = Brand::where('public_key', self::KEY)->first();
+        $brand->plans()->update(['floor' => \DB::raw('price - 5000')]); // e.g. Starter $249, lowest $199
+
+        $this->fakeClaude(['messages' => ['ok I can do the Starter for $99'], 'handoff' => null]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'can you do it for $99?']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame('approval', $chat->needs_rep);
+        $this->assertFalse($chat->messages()->where('body', 'like', '%$99%')->where('author', 'agent')->exists());
+        $this->assertTrue($chat->messages()->where('author', 'agent')->where('body', 'like', '%billing team%')->exists());
+        $this->assertTrue($chat->messages()->where('author', 'note')->exists());
+    }
+
+    public function test_handoff_with_amount_creates_an_approval_and_shows_on_home(): void
+    {
+        $this->fakeClaude([
+            'messages' => ['let me check that with my billing team, one sec'],
+            'handoff' => ['reason' => 'approval', 'note' => 'Wants Pro + 30 extra pages', 'amount' => 520, 'plan' => 'Pro + 30 pages'],
+            'score' => 85,
+        ]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'I need 70 pages, ready to start today, what would that be?']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame(52000, $chat->pending_approval['amount']);
+        $this->assertGreaterThanOrEqual(50, $chat->visitor->fresh()->lead_score);
+
+        $this->asRep('Megan');
+        $why = collect($this->getJson('/api/home')->assertOk()->json('attention'))->firstWhere('conversation_id', $chat->id);
+        $this->assertStringContainsString('$520', $why['why']);
+
+        // Approving lets the agent tell the visitor straight away.
+        $this->postJson("/api/conversations/{$chat->id}/approve")->assertOk()->assertJsonPath('needs_rep', null);
+        $this->assertNotNull($chat->fresh()->reply_due_at);
+    }
+
+    public function test_take_over_removes_bubbles_still_being_typed(): void
+    {
+        $this->fakeClaude(['messages' => ['one', 'two', 'three'], 'handoff' => null]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'hello there']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame(3, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+
+        $this->asRep('Megan');
+        $this->postJson("/api/conversations/{$chat->id}/take-over")->assertOk()->assertJsonPath('owner', 'human');
+        $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+
+        $this->postJson("/api/conversations/{$chat->id}/reply", ['text' => 'hey! I can help with that'])->assertOk();
+        $poll = $this->post('/poll', ['token' => $token])->assertOk();
+        $last = collect($poll->json('messages'))->last();
+        $this->assertSame('hey! I can help with that', $last['text']);
+        $this->assertSame('Emily', $last['name'], 'reps reply under the same chat name, no "joined" message');
+
+        // While a rep owns the chat, the AI stays quiet.
+        $this->post('/messages', ['token' => $token, 'text' => 'great']);
+        $this->travel(20)->seconds();
+        $this->post('/poll', ['token' => $token]);
+        Http::assertSentCount(1);
+    }
+
+    public function test_without_an_ai_key_the_chat_goes_to_reps(): void
+    {
+        config(['services.anthropic.key' => null]);
+        Http::fake();
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'hi']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame('no_ai', $chat->needs_rep);
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->count()); // greeting + "getting a colleague"
+        Http::assertNothingSent();
+    }
+
+    public function test_budget_cap_stops_the_ai(): void
+    {
+        Http::fake();
+        AiUsage::create(['provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'cost_micros' => 46_000_000, 'created_at' => now()]);
+        $token = $this->start();
+        $this->post('/messages', ['token' => $token, 'text' => 'hi']);
+        $this->travel(10)->seconds();
+        $this->post('/poll', ['token' => $token]);
+
+        $this->assertSame('budget', Conversation::latest('id')->first()->needs_rep);
+        Http::assertNothingSent();
+
+        $this->asAdmin();
+        $this->getJson('/api/settings/ai')->assertOk()->assertJsonPath('budget.level', 'stop')->assertJsonPath('provider', 'anthropic');
+        $this->putJson('/api/settings/ai', ['monthly_budget_usd' => 100])->assertOk()->assertJsonPath('budget.level', 'ok');
+    }
+
+    public function test_paused_brand_hides_the_chat_and_bad_tokens_are_rejected(): void
+    {
+        $this->post('/poll', ['token' => str_repeat('x', 40)])->assertUnauthorized();
+        Brand::where('public_key', self::KEY)->update(['status' => 'paused']);
+        $this->post('/session', ['page' => 'x'])->assertNotFound();
+    }
+
+    public function test_plan_floor_must_not_be_above_the_price(): void
+    {
+        $this->asAdmin();
+        $brand = Brand::where('public_key', self::KEY)->first();
+        $body = ['name' => $brand->name, 'url' => $brand->url, 'category' => 'ebook', 'region' => 'US'];
+
+        $this->putJson("/api/brands/{$brand->id}", $body + ['plans' => [['name' => 'Starter', 'price' => 29900, 'floor' => 39900]]])->assertStatus(422);
+        $this->putJson("/api/brands/{$brand->id}", $body + ['plans' => [['name' => 'Starter', 'price' => 29900, 'floor' => 19900]], 'profile' => ['about' => 'We publish books.']])
+            ->assertOk()->assertJsonPath('plans.0.floor_text', '$199');
+    }
+
+    public function test_timing_feels_human(): void
+    {
+        $short = Timing::typing('ok!');
+        $long = Timing::typing(str_repeat('a', 300));
+        $this->assertGreaterThanOrEqual(1.2, $short);
+        $this->assertLessThanOrEqual(14.8, $long);
+        $this->assertGreaterThan($short, $long);
+        $this->assertLessThanOrEqual(9.0, Timing::readDelay(str_repeat('x', 2000)));
+
+        $offsets = Timing::schedule(['first bubble', 'second one here']);
+        $this->assertCount(2, $offsets);
+        $this->assertGreaterThan($offsets[0], $offsets[1]);
+    }
+}

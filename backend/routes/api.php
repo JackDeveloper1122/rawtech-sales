@@ -43,6 +43,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/settings/pricing-rules/{rule}', [SettingsController::class, 'updatePricingRule']);
     Route::post('/settings/reps', [SettingsController::class, 'storeRep']);
     Route::post('/settings/shortcuts', [SettingsController::class, 'saveShortcut']);
+    Route::get('/settings/ai', [SettingsController::class, 'ai']);
+    Route::put('/settings/ai', [SettingsController::class, 'updateAi']);
 
     Route::get('/integrations', [IntegrationController::class, 'index']);
     Route::post('/integrations/zendesk', [IntegrationController::class, 'store']);

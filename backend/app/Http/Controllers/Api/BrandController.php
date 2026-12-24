@@ -73,9 +73,14 @@ class BrandController extends Controller
             'region' => ['required', Rule::exists('regions', 'code')],
             'status' => ['nullable', 'in:draft,live,prices_changed,paused'],
             'profile' => ['nullable', 'array'],
+            'profile.*' => ['nullable'],
+            'profile.color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'profile.extra_domains' => ['nullable', 'array', 'max:10'],
+            'profile.extra_domains.*' => ['string', 'max:120'],
             'plans' => ['nullable', 'array', 'max:20'],
             'plans.*.name' => ['required', 'string', 'max:80'],
             'plans.*.price' => ['required', 'integer', 'min:0'],
+            'plans.*.floor' => ['nullable', 'integer', 'min:0', 'lte:plans.*.price'],
             'plans.*.features' => ['nullable', 'array'],
             'add_ons' => ['nullable', 'array', 'max:30'],
             'add_ons.*.name' => ['required', 'string', 'max:80'],
@@ -98,7 +103,7 @@ class BrandController extends Controller
         if (array_key_exists('plans', $data)) {
             $brand->plans()->delete();
             foreach (array_values($data['plans'] ?? []) as $i => $p) {
-                $brand->plans()->create(['name' => $p['name'], 'price' => $p['price'], 'features' => $p['features'] ?? [], 'sort' => $i]);
+                $brand->plans()->create(['name' => $p['name'], 'price' => $p['price'], 'floor' => $p['floor'] ?? null, 'features' => $p['features'] ?? [], 'sort' => $i]);
             }
         }
         if (array_key_exists('add_ons', $data)) {

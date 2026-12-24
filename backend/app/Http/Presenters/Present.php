@@ -36,8 +36,9 @@ class Present
             $data['profile'] = $b->profile ?? (object) [];
             $data['currency'] = $b->region->currency;
             $data['plans'] = $b->plans->map(fn ($p) => [
-                'id' => $p->id, 'name' => $p->name, 'price' => $p->price,
-                'price_text' => $b->region->money($p->price), 'features' => $p->features ?? [],
+                'id' => $p->id, 'name' => $p->name, 'price' => $p->price, 'floor' => $p->floor,
+                'price_text' => $b->region->money($p->price),
+                'floor_text' => $b->region->money($p->floorPrice()), 'features' => $p->features ?? [],
             ]);
             $data['add_ons'] = $b->addOns->map(fn ($a) => [
                 'id' => $a->id, 'name' => $a->name, 'price' => $a->price,
@@ -99,6 +100,7 @@ class Present
             'text' => $m->body,
             'sent_at' => $m->sent_at->toIso8601String(),
             'time' => $m->sent_at->copy()->setTimezone(AgentResolver::SHIFT_TZ)->format('g:i A'),
+            'queued' => $m->sent_at->isFuture(), // AI bubble the visitor hasn't seen yet (still "typing")
         ];
     }
 
@@ -124,6 +126,10 @@ class Present
             'ai_agent' => $c->persona->name,
             'rep' => $c->rep?->displayName(),
             'approval' => $c->pending_approval,
+            'needs_rep' => $c->needs_rep,
+            'needs_rep_note' => $c->needs_rep_note,
+            'hot' => (bool) $c->hot_at,
+            'reply_due' => $c->reply_due_at?->toIso8601String(),
             'won_amount' => $c->won_amount ? $c->brand->region->money($c->won_amount) : null,
             'messages' => $c->messages->map(fn ($m) => self::message($m, $c))->values(),
             'past_chats' => $past,

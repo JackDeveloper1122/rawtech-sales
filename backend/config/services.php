@@ -7,6 +7,27 @@ return [
         'key' => env('ANTHROPIC_API_KEY'),
         'notes_model' => env('ANTHROPIC_NOTES_MODEL', 'claude-haiku-5-5'),
         'playbook_model' => env('ANTHROPIC_PLAYBOOK_MODEL', 'claude-sonnet-5-5'),
+        'chat_model' => env('ANTHROPIC_CHAT_MODEL', 'claude-haiku-5-5'),        // everyday replies
+        'smart_model' => env('ANTHROPIC_SMART_MODEL', 'claude-sonnet-5-5'),     // pricing, objections, closing
+    ],
+
+    // Free key for testing the live agent before launch. Free-tier data may be used by Google: test chats only.
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'chat_model' => env('GEMINI_CHAT_MODEL', 'gemini-flash-latest'),
+        'smart_model' => env('GEMINI_SMART_MODEL', 'gemini-flash-latest'),
+    ],
+
+    // Live sales agent. provider: auto (Claude if its key is set, else Gemini), anthropic, gemini, off.
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'auto'),
+        'monthly_budget_usd' => (float) env('AI_MONTHLY_BUDGET', 45),
+        // US dollars per million tokens: [input, cached input, output]
+        'prices' => [
+            'claude-haiku-5-5' => [0.10, 0.01, 0.50],
+            'claude-sonnet-5-5' => [2.00, 0.10, 10.00],
+            'gemini' => [0.75, 0.075, 3.75],
+        ],
     ],
 
 
