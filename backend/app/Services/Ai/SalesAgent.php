@@ -220,6 +220,8 @@ class SalesAgent
         $thinking = preg_match('/\b(think about it|get back|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
         $contactOk = $priceTalk || $thinking || $turns >= 4;
 
+        $isBook = $c->brand->category->slug === 'ebook';
+        $askProject = $isBook ? 'What is your book about?' : 'What kind of website are you looking for?';
         $tooEarly = function (string $sentence) use ($turns, $contactOk): bool {
             $l = strtolower($sentence);
             $asksName = preg_match('/(may i (know|have)|what\'?s|can i (get|have)).{0,20}your name/', $l);
@@ -238,11 +240,11 @@ class SalesAgent
             }
         }
         if ($kept === []) {
-            return [$turns < 2 ? 'Sounds great! What is your book about?' : 'Got it! Tell me a bit more about your project?'];
+            return [$turns < 2 ? 'Sounds great! '.$askProject : 'Got it! Tell me a bit more about your project?'];
         }
         if (! preg_match('/\?/', implode(' ', $kept)) && $turns < 2) {
             $kept = array_slice($kept, 0, 2);
-            $kept[] = 'What is your book about?'; // keep the conversation going without asking for details yet
+            $kept[] = $askProject; // keep the conversation going without asking for details yet
         }
 
         return $kept;
