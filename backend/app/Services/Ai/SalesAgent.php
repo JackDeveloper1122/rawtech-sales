@@ -129,6 +129,7 @@ class SalesAgent
         }
 
         $this->updateLead($c, $data); // first, so a name/email given in this message counts
+        $bubbles = $this->dropEarlyAsks($c, $bubbles);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
             $bubbles = array_slice($bubbles, 0, 2);
             $bubbles[] = $ask;
@@ -208,6 +209,26 @@ class SalesAgent
             ! $v->email => 'And your email, so I can send everything over in writing?',
             default => 'May I also have a contact number, just in case we get disconnected?',
         };
+    }
+
+    /** The model sometimes asks too soon; remove name/contact asks that come before their moment. */
+    private function dropEarlyAsks(Conversation $c, array $bubbles): array
+    {
+        $turns = $c->messages()->where('author', 'visitor')->count();
+        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
+        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?|pay)\b/', $lastVisitor);
+        $thinking = preg_match('/\b(think about it|get back|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
+        $contactOk = $priceTalk || $thinking || $turns >= 4;
+
+        $kept = array_values(array_filter($bubbles, function ($b) use ($turns, $contactOk) {
+            $l = strtolower($b);
+            $asksName = preg_match('/(may i (know|have)|what\'?s|can i (get|have)).{0,20}your name/', $l);
+            $asksContact = preg_match('/(may i|can i|could i|could you|can you).{0,40}(email|contact number|phone|your number)/', $l);
+
+            return ! (($asksName && $turns < 2) || ($asksContact && ! $contactOk));
+        }));
+
+        return $kept ?: $bubbles;
     }
 
     private function updateLead(Conversation $c, array $data): void
