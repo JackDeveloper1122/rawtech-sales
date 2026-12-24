@@ -109,6 +109,8 @@ class IntegrationController extends Controller
         $data = $request->validate([
             'won_tags' => ['nullable', 'array', 'max:30'],
             'won_tags.*' => ['string', 'max:60'],
+            'payment_domains' => ['nullable', 'array', 'max:20'],
+            'payment_domains.*' => ['string', 'max:120'],
             'category' => ['nullable', 'in:ebook,website,mixed'],
             'import_months' => ['nullable', 'integer', 'min:1', 'max:60'],
             'department_categories' => ['nullable', 'array', 'max:100'],
@@ -119,6 +121,7 @@ class IntegrationController extends Controller
 
         $integration->update(array_filter([
             'won_tags' => isset($data['won_tags']) ? array_values(array_unique(array_map('trim', $data['won_tags']))) : null,
+            'payment_domains' => isset($data['payment_domains']) ? array_values(array_unique(array_filter(array_map('trim', $data['payment_domains'])))) : null,
             'category' => $data['category'] ?? null,
             'import_months' => $data['import_months'] ?? null,
             'department_categories' => isset($data['department_categories'])
@@ -129,7 +132,7 @@ class IntegrationController extends Controller
                 : null,
         ], fn ($v) => $v !== null));
 
-        if (isset($data['won_tags'])) {
+        if (isset($data['won_tags']) || isset($data['payment_domains'])) {
             $this->reoutcome($integration->fresh());
         }
         if (array_intersect_key($data, array_flip(['category', 'department_categories', 'site_categories']))) {
@@ -161,10 +164,13 @@ class IntegrationController extends Controller
         DB::transaction(function () use ($integration, $won) {
             $base = fn () => DB::table('zendesk_chats')->where('integration_id', $integration->id);
             $base()->update(['outcome' => DB::raw("case when agent_message_count > 0 then 'lost' else 'unknown' end")]);
-            // Only chats that have tags can be won; check those in PHP (tags are JSON).
-            $base()->whereNotNull('tags')->where('tags', '!=', '[]')->select('id', 'tags')->orderBy('id')
-                ->chunk(2000, function ($rows) use ($won) {
-                    $ids = $rows->filter(fn ($r) => array_intersect(array_map('strtolower', json_decode($r->tags, true) ?: []), $won))->pluck('id');
+            // Only chats with tags or links can be won; check those in PHP (both are JSON).
+            $base()->where(fn ($q) => $q->where(fn ($t) => $t->whereNotNull('tags')->where('tags', '!=', '[]'))
+                ->orWhere(fn ($l) => $l->whereNotNull('link_hosts')->where('link_hosts', '!=', '[]')))
+                ->select('id', 'tags', 'link_hosts')->orderBy('id')
+                ->chunk(2000, function ($rows) use ($won, $integration) {
+                    $ids = $rows->filter(fn ($r) => array_intersect(array_map('strtolower', json_decode($r->tags ?? '[]', true) ?: []), $won)
+                        || $integration->hasPaymentHost(json_decode($r->link_hosts ?? '[]', true) ?: []))->pluck('id');
                     if ($ids->isNotEmpty()) {
                         DB::table('zendesk_chats')->whereIn('id', $ids)->update(['outcome' => 'won']);
                     }
@@ -257,6 +263,8 @@ class IntegrationController extends Controller
             'last_error' => $i->last_error,
             'redirect_uri' => $i->redirect_uri,
             'won_tags' => $i->won_tags ?: Integration::DEFAULT_WON_TAGS,
+            'payment_domains' => $i->paymentDomains(),
+            'needs_reread' => $i->chats()->whereNotNull('raw')->whereNull('link_hosts')->exists(),
             'category' => $i->category,
             'import_months' => $i->import_months,
             'department_categories' => (object) ($i->department_categories ?? []),

@@ -10,6 +10,8 @@ class Integration extends Model
 {
     public const DEFAULT_WON_TAGS = ['sale', 'sold', 'paid', 'won', 'payment_received', 'converted'];
 
+    public const DEFAULT_PAYMENT_DOMAINS = ['digital-payutility.com', 'digital-securepayment.com'];
+
     protected $guarded = [];
 
     protected $hidden = ['client_id', 'client_secret', 'access_token', 'refresh_token', 'oauth_state'];
@@ -25,6 +27,7 @@ class Integration extends Model
             'ebook_departments' => 'array',
             'department_categories' => 'array',
             'site_categories' => 'array',
+            'payment_domains' => 'array',
             'import_done' => 'boolean',
             'last_synced_at' => 'datetime',
         ];
@@ -64,6 +67,29 @@ class Integration extends Model
     public function baseUrl(): string
     {
         return 'https://'.$this->subdomain.'.zendesk.com';
+    }
+
+    /** @return string[] payment sites; a link to one of these (or a subdomain) means the chat became a sale */
+    public function paymentDomains(): array
+    {
+        return array_values(array_filter(array_map(
+            fn ($d) => preg_replace('#^(https?://)?(www\.)?#', '', strtolower(trim((string) $d))),
+            $this->payment_domains ?: self::DEFAULT_PAYMENT_DOMAINS,
+        )));
+    }
+
+    /** True if any host is a payment domain or a subdomain of one. */
+    public function hasPaymentHost(array $hosts): bool
+    {
+        foreach ($hosts as $h) {
+            foreach ($this->paymentDomains() as $d) {
+                if ($h === $d || str_ends_with($h, '.'.$d)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** @return string[] lower-case tags that mean "sold" */

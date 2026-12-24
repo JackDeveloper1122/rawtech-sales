@@ -15,6 +15,8 @@ export interface ZendeskConnection {
   last_error: string | null;
   redirect_uri: string;
   won_tags: string[];
+  payment_domains: string[];
+  needs_reread: boolean;
   category: 'ebook' | 'website' | 'mixed';
   import_months: number;
   department_categories: Record<string, 'ebook' | 'website' | 'skip'>;
@@ -120,11 +122,14 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tags, setTags] = useState(c.won_tags.join(', '));
+  const [domains, setDomains] = useState(c.payment_domains.join(', '));
+  const [savedDomains, setSavedDomains] = useState(false);
   const [savedTags, setSavedTags] = useState(false);
   const stop = useRef(false);
 
   useEffect(() => () => { stop.current = true; }, []);
   useEffect(() => { setTags(c.won_tags.join(', ')); }, [c.won_tags]);
+  useEffect(() => { setDomains(c.payment_domains.join(', ')); }, [c.payment_domains]);
 
   const importAll = async () => {
     setSyncing(true);
@@ -279,6 +284,21 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
 
       {c.chats > 0 && (
         <>
+          {c.needs_reread && (
+            <div className="zd-card__block">
+              <span className="tone-warn">Click <b>Re-read chats</b> (under “This account trains”) so stored chats are checked for payment links.</span>
+            </div>
+          )}
+          <div className="zd-card__block">
+            <label htmlFor={`pay-${c.id}`}><b>Payment links</b> <span className="muted">— a chat where a rep sent a link to one of these sites (or the visitor opened it) counts as a sale</span></label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input id={`pay-${c.id}`} className="field" style={{ flex: 1 }} value={domains} onChange={(e) => { setDomains(e.target.value); setSavedDomains(false); }} />
+              <button type="button" className="btn" disabled={saving} onClick={() => {
+                void update({ payment_domains: domains.split(',').map((d) => d.trim()).filter(Boolean) }).then(() => setSavedDomains(true));
+              }}>{savedDomains ? 'Saved' : 'Save'}</button>
+            </div>
+          </div>
+
           <div className="zd-card__block">
             <label htmlFor={`tags-${c.id}`}><b>Tags that mean “sold”</b></label>
             <div style={{ display: 'flex', gap: 8 }}>

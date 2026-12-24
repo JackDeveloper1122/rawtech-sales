@@ -214,6 +214,45 @@ class ZendeskIntegrationTest extends ApiTestCase
             ->assertJsonPath('by_category.website', 6);
     }
 
+    public function test_payment_links_mark_chats_as_won(): void
+    {
+        $integration = $this->connect();
+        $m = fn ($nick, $name, $text) => ['type' => 'chat.msg', 'nick' => $nick, 'name' => $name, 'msg' => $text];
+        $docs = [
+            'p1' => ['id' => 'p1', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'A'],
+                'history' => [$m('visitor:1', 'A', 'ok lets go'), $m('agent:1', 'Harry', 'here you go: https://digital-payutility.com/pay/88123')]],
+            'p2' => ['id' => 'p2', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'B'],
+                'history' => [$m('visitor:1', 'B', 'sure'), $m('agent:1', 'Harry', 'pay at checkout.digital-securepayment.com/inv/5 please')]],
+            'p3' => ['id' => 'p3', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'C'],
+                'webpath' => [['from' => 'https://bookwritingleague.com/', 'to' => 'https://www.digital-payutility.com/checkout']],
+                'history' => [$m('visitor:1', 'C', 'paying now'), $m('agent:1', 'Harry', 'great')]],
+            'p4' => ['id' => 'p4', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'D'],
+                'history' => [$m('visitor:1', 'D', 'how much'), $m('agent:1', 'Harry', 'see bookwritingleague.com/pricing')]],
+            // A visitor pasting the link is not a rep sending it.
+            'p5' => ['id' => 'p5', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'E'],
+                'history' => [$m('visitor:1', 'E', 'is digital-payutility.com legit?'), $m('agent:1', 'Harry', 'yes')]],
+        ];
+        Http::fake(function ($request) use ($docs) {
+            $url = urldecode($request->url());
+            if (str_contains($url, '/chats/search')) {
+                return str_contains($url, now()->addDay()->toDateString().']')
+                    ? Http::response(['results' => array_map(fn ($id) => ['id' => $id], array_keys($docs)), 'count' => 5, 'next_url' => null])
+                    : Http::response(['results' => [], 'count' => 0, 'next_url' => null]);
+            }
+            preg_match('/ids=([^&]+)/', $url, $mm);
+
+            return Http::response(['docs' => array_intersect_key($docs, array_flip(explode(',', $mm[1])))]);
+        });
+
+        $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk()
+            ->assertJsonPath('integration.won', 3)->assertJsonPath('integration.lost', 2)
+            ->assertJsonPath('integration.payment_domains', ['digital-payutility.com', 'digital-securepayment.com']);
+
+        // Only the new payment site counts: the old-site chat drops out.
+        $this->putJson("/api/integrations/{$integration->id}", ['payment_domains' => ['https://www.digital-payutility.com']])
+            ->assertOk()->assertJsonPath('won', 2)->assertJsonPath('payment_domains', ['digital-payutility.com']);
+    }
+
     public function test_domain_suggestions(): void
     {
         $s = fn ($h) => \App\Services\Zendesk\ZendeskImporter::suggestFromDomain($h);

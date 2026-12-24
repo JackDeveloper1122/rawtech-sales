@@ -122,7 +122,7 @@ class ZendeskImporter
                 if (is_array($raw)) {
                     $c->update($this->fields($integration, $raw));
                 } else {
-                    $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [])]);
+                    $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [], $c->link_hosts ?? [])]);
                 }
             }
         })($chats);
@@ -175,8 +175,10 @@ class ZendeskImporter
         $site = $this->site($chat);
         $guess = $this->guess($transcript);
         $department = $chat['department_name'] ?? null;
+        $linkHosts = $this->linkHosts($chat, $transcript);
 
         return [
+            'link_hosts' => $linkHosts,
             'site' => $site,
             'guess' => $guess,
             'category' => $integration->categoryFor($department, $site, $guess),
@@ -189,7 +191,7 @@ class ZendeskImporter
             'transcript' => $transcript,
             'message_count' => count($transcript),
             'agent_message_count' => collect($transcript)->where('author', 'agent')->count(),
-            'outcome' => $this->outcome($integration, $tags, $transcript),
+            'outcome' => $this->outcome($integration, $tags, $transcript, $linkHosts),
             'started_at' => isset($chat['timestamp']) ? Carbon::parse($chat['timestamp']) : null,
         ];
     }
@@ -272,11 +274,41 @@ class ZendeskImporter
         return $name !== '' && in_array($name, $agents, true) && $name !== $visitorName;
     }
 
-    /** Won if a "sold" tag is present; lost if a rep replied but nothing sold; unknown if no rep ever replied. */
-    private function outcome(Integration $integration, array $tags, array $transcript): string
+    /** Sites linked in rep messages, plus sites the visitor opened during the chat. */
+    private function linkHosts(array $chat, array $transcript): array
+    {
+        $hosts = [];
+        foreach ($transcript as $m) {
+            if ($m['author'] !== 'agent') {
+                continue;
+            }
+            // Full URLs and bare domains like "digital-payutility.com/pay/123"
+            preg_match_all('#(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:/[^\s]*)?#i', $m['text'], $mm);
+            foreach ($mm[1] as $h) {
+                $hosts[] = $h;
+            }
+        }
+        foreach ((array) ($chat['webpath'] ?? []) as $p) {
+            if (is_array($p)) {
+                foreach ([$p['to'] ?? null, $p['from'] ?? null] as $u) {
+                    if (is_string($u) && ($h = parse_url($u, PHP_URL_HOST))) {
+                        $hosts[] = $h;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique(array_map(fn ($h) => preg_replace('/^www\./', '', strtolower($h)), $hosts)));
+    }
+
+    /**
+     * Won: a "sold" tag, or a payment link sent by a rep / payment page opened by the visitor.
+     * Lost: a rep replied but none of that happened. Unknown: no rep ever replied.
+     */
+    private function outcome(Integration $integration, array $tags, array $transcript, array $linkHosts = []): string
     {
         $lower = array_map('strtolower', $tags);
-        if (array_intersect($lower, $integration->wonTags())) {
+        if (array_intersect($lower, $integration->wonTags()) || $integration->hasPaymentHost($linkHosts)) {
             return 'won';
         }
 
