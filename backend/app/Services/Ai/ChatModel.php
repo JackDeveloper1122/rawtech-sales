@@ -118,22 +118,40 @@ class ChatModel
             'parts' => [['text' => $m['content']]],
         ], $messages);
 
-        $res = Http::withHeaders(['x-goog-api-key' => config('services.gemini.key')])
+        $send = fn (bool $noThinking) => Http::withHeaders(['x-goog-api-key' => config('services.gemini.key')])
             ->acceptJson()->timeout(45)->retry(2, 1500, $this->retryable(), throw: false)
             ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
                 'systemInstruction' => ['parts' => [['text' => $system]]],
                 'contents' => $contents,
-                'generationConfig' => ['maxOutputTokens' => $maxTokens, 'responseMimeType' => 'application/json', 'temperature' => 0.7],
+                'generationConfig' => array_filter([
+                    // Room for any hidden "thinking" plus the reply itself.
+                    'maxOutputTokens' => max(4096, $maxTokens * 4),
+                    'responseMimeType' => 'application/json',
+                    'temperature' => 0.7,
+                    // Chat replies don't need thinking: it's slower and eats the reply budget.
+                    'thinkingConfig' => $noThinking ? ['thinkingBudget' => 0] : null,
+                ]),
             ]);
+
+        $res = $send(true);
+        if ($res->status() === 400 && str_contains(strtolower((string) $res->json('error.message')), 'thinking')) {
+            $res = $send(false); // model that can't switch thinking off
+        }
 
         if (! $res->successful()) {
             throw new RuntimeException('Gemini API error: '.($res->json('error.message') ?? 'HTTP '.$res->status()));
         }
 
-        $text = collect($res->json('candidates.0.content.parts', []))->pluck('text')->implode('');
+        // Skip hidden thought parts; keep only the answer.
+        $text = collect($res->json('candidates.0.content.parts', []))->reject(fn ($p) => ! empty($p['thought']))->pluck('text')->implode('');
         $u = $res->json('usageMetadata', []);
+        $thoughts = (int) ($u['thoughtsTokenCount'] ?? 0);
         $cached = (int) ($u['cachedContentTokenCount'] ?? 0);
 
-        return [$text, max(0, (int) ($u['promptTokenCount'] ?? 0) - $cached), $cached, (int) ($u['candidatesTokenCount'] ?? 0)];
+        if (trim($text) === '') {
+            throw new RuntimeException('Gemini returned an empty reply ('.($res->json('candidates.0.finishReason') ?? 'unknown').').');
+        }
+
+        return [$text, max(0, (int) ($u['promptTokenCount'] ?? 0) - $cached), $cached, (int) ($u['candidatesTokenCount'] ?? 0) + $thoughts];
     }
 }
