@@ -16,6 +16,7 @@ export interface ZendeskConnection {
   redirect_uri: string;
   won_tags: string[];
   payment_domains: string[];
+  linked_sites: Record<string, number>;
   needs_reread: boolean;
   category: 'ebook' | 'website' | 'mixed';
   import_months: number;
@@ -297,6 +298,25 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
                 void update({ payment_domains: domains.split(',').map((d) => d.trim()).filter(Boolean) }).then(() => setSavedDomains(true));
               }}>{savedDomains ? 'Saved' : 'Save'}</button>
             </div>
+            {Object.keys(c.linked_sites ?? {}).length > 0 && (
+              <div className="zd-chips">
+                <span className="muted">Sites linked in chats (click to add):</span>
+                {Object.entries(c.linked_sites).map(([h, n]) => {
+                  const on = c.payment_domains.some((d) => h === d || h.endsWith(`.${d}`));
+                  return (
+                    <button key={h} type="button" className={`tag zd-chip${on ? ' zd-chip--on' : ''}`} title={on ? 'Already counts as a payment link' : 'Add as a payment link'}
+                      onClick={() => {
+                        if (on) return;
+                        const list = domains.split(',').map((d) => d.trim()).filter(Boolean);
+                        setDomains([...list, h].join(', '));
+                        setSavedDomains(false);
+                      }}>
+                      {h} <span className="faint">{n}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="zd-card__block">

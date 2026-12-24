@@ -247,6 +247,9 @@ class ZendeskIntegrationTest extends ApiTestCase
         $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk()
             ->assertJsonPath('integration.won', 3)->assertJsonPath('integration.lost', 2)
             ->assertJsonPath('integration.payment_domains', ['digital-payutility.com', 'digital-securepayment.com']);
+        $linked = $this->getJson('/api/integrations')->json('0.linked_sites');
+        $this->assertSame(2, $linked['digital-payutility.com']);
+        $this->assertSame(2, $linked['bookwritingleague.com']);
 
         // Only the new payment site counts: the old-site chat drops out.
         $this->putJson("/api/integrations/{$integration->id}", ['payment_domains' => ['https://www.digital-payutility.com']])

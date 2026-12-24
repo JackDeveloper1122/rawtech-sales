@@ -264,6 +264,7 @@ class IntegrationController extends Controller
             'redirect_uri' => $i->redirect_uri,
             'won_tags' => $i->won_tags ?: Integration::DEFAULT_WON_TAGS,
             'payment_domains' => $i->paymentDomains(),
+            'linked_sites' => $this->linkedSites($i),
             'needs_reread' => $i->chats()->whereNotNull('raw')->whereNull('link_hosts')->exists(),
             'category' => $i->category,
             'import_months' => $i->import_months,
@@ -287,6 +288,23 @@ class IntegrationController extends Controller
                 'sample' => $this->sampleShape($i),
             ],
         ];
+    }
+
+    /** Sites reps link to most in chats (from the stored link lists), so missed payment links are easy to spot. */
+    private function linkedSites(Integration $i): array
+    {
+        $counts = [];
+        $i->chats()->whereNotNull('link_hosts')->where('link_hosts', '!=', '[]')->select('id', 'link_hosts')
+            ->chunkById(3000, function ($rows) use (&$counts) {
+                foreach ($rows as $r) {
+                    foreach (array_unique($r->link_hosts ?? []) as $h) {
+                        $counts[$h] = ($counts[$h] ?? 0) + 1;
+                    }
+                }
+            });
+        arsort($counts);
+
+        return array_slice($counts, 0, 40, true);
     }
 
     /** Field names (never message text) of one stored chat, so problems with Zendesk's data can be diagnosed. */
