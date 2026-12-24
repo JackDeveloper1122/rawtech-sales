@@ -219,13 +219,18 @@ class ZendeskIntegrationTest extends ApiTestCase
         $integration = $this->connect();
         $m = fn ($nick, $name, $text) => ['type' => 'chat.msg', 'nick' => $nick, 'name' => $name, 'msg' => $text];
         $docs = [
+            // Link sent, customer says done, rep confirms: won.
             'p1' => ['id' => 'p1', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'A'],
-                'history' => [$m('visitor:1', 'A', 'ok lets go'), $m('agent:1', 'Harry', 'here you go: https://digital-payutility.com/pay/88123')]],
+                'history' => [$m('visitor:1', 'A', 'ok lets go'), $m('agent:1', 'Harry', 'here you go: https://digital-payutility.com/pay/88123'),
+                    $m('visitor:1', 'A', 'done!'), $m('agent:1', 'Harry', 'Welcome aboard')]],
+            // Old payment site, rep confirms: won.
             'p2' => ['id' => 'p2', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'B'],
-                'history' => [$m('visitor:1', 'B', 'sure'), $m('agent:1', 'Harry', 'pay at checkout.digital-securepayment.com/inv/5 please')]],
+                'history' => [$m('visitor:1', 'B', 'sure'), $m('agent:1', 'Harry', 'pay at checkout.digital-securepayment.com/inv/5 please'),
+                    $m('agent:1', 'Harry', 'I just received the confirmation from the billing team')]],
+            // Link sent but the customer backed out: not won.
             'p3' => ['id' => 'p3', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'C'],
-                'webpath' => [['from' => 'https://bookwritingleague.com/', 'to' => 'https://www.digital-payutility.com/checkout']],
-                'history' => [$m('visitor:1', 'C', 'paying now'), $m('agent:1', 'Harry', 'great')]],
+                'history' => [$m('visitor:1', 'C', 'ok'), $m('agent:1', 'Harry', 'Here is the secure link https://digital-payutility.com/pay/1 let me know once the invoice has been furnished'),
+                    $m('visitor:1', 'C', 'too expensive, i will use a different company')]],
             'p4' => ['id' => 'p4', 'type' => 'chat', 'agent_names' => ['Harry'], 'visitor' => ['name' => 'D'],
                 'history' => [$m('visitor:1', 'D', 'how much'), $m('agent:1', 'Harry', 'see bookwritingleague.com/pricing')]],
             // A visitor pasting the link is not a rep sending it.
@@ -245,15 +250,16 @@ class ZendeskIntegrationTest extends ApiTestCase
         });
 
         $this->postJson("/api/integrations/{$integration->id}/sync")->assertOk()
-            ->assertJsonPath('integration.won', 3)->assertJsonPath('integration.lost', 2)
+            ->assertJsonPath('integration.won', 2)->assertJsonPath('integration.lost', 3)
+            ->assertJsonPath('integration.link_not_paid', 1)
             ->assertJsonPath('integration.payment_domains', ['digital-payutility.com', 'digital-securepayment.com']);
         $linked = $this->getJson('/api/integrations')->json('0.linked_sites');
         $this->assertSame(2, $linked['digital-payutility.com']);
-        $this->assertSame(2, $linked['bookwritingleague.com']);
+        $this->assertSame(1, $linked['bookwritingleague.com']);
 
         // Only the new payment site counts: the old-site chat drops out.
         $this->putJson("/api/integrations/{$integration->id}", ['payment_domains' => ['https://www.digital-payutility.com']])
-            ->assertOk()->assertJsonPath('won', 2)->assertJsonPath('payment_domains', ['digital-payutility.com']);
+            ->assertOk()->assertJsonPath('won', 1)->assertJsonPath('payment_domains', ['digital-payutility.com']);
     }
 
     public function test_domain_suggestions(): void

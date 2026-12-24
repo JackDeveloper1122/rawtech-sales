@@ -18,6 +18,7 @@ export interface ZendeskConnection {
   payment_domains: string[];
   linked_sites: Record<string, number>;
   needs_reread: boolean;
+  link_not_paid: number;
   category: 'ebook' | 'website' | 'mixed';
   import_months: number;
   department_categories: Record<string, 'ebook' | 'website' | 'skip'>;
@@ -257,7 +258,8 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
 
       <div className="stats zd-stats">
         <div className="stat"><div className="stat__value">{c.chats}</div><div className="stat__label">Chats imported</div></div>
-        <div className="stat"><div className="stat__value tone-won">{c.won}</div><div className="stat__label">Won</div></div>
+        <div className="stat"><div className="stat__value tone-won">{c.won}</div><div className="stat__label">Won (paid)</div></div>
+        <div className="stat"><div className="stat__value tone-warn">{c.link_not_paid ?? 0}</div><div className="stat__label">Link sent, not paid</div></div>
         <div className="stat"><div className="stat__value">{c.lost}</div><div className="stat__label">Replied, not won</div></div>
         <div className="stat"><div className="stat__value">{c.unknown}</div><div className="stat__label">No rep reply</div></div>
         <div className="stat"><div className="stat__value" style={{ fontSize: 15 }}>{c.last_synced_at ? `${since(c.last_synced_at)}` : 'Never'}</div><div className="stat__label">Last import</div></div>
@@ -291,7 +293,7 @@ function Connection({ c, reload }: { c: ZendeskConnection; reload: () => Promise
             </div>
           )}
           <div className="zd-card__block">
-            <label htmlFor={`pay-${c.id}`}><b>Payment links</b> <span className="muted">— a chat where a rep sent a link to one of these sites (or the visitor opened it) counts as a sale</span></label>
+            <label htmlFor={`pay-${c.id}`}><b>Payment links</b> <span className="muted">— a chat counts as a sale when a link to one of these sites was sent and the payment was confirmed in the chat (“welcome aboard”, “payment received”, customer: “done”)</span></label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input id={`pay-${c.id}`} className="field" style={{ flex: 1 }} value={domains} onChange={(e) => { setDomains(e.target.value); setSavedDomains(false); }} />
               <button type="button" className="btn" disabled={saving} onClick={() => {

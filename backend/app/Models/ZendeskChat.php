@@ -17,6 +17,7 @@ class ZendeskChat extends Model
             'transcript' => 'array',
             'link_hosts' => 'array',
             'won_manual' => 'boolean',
+            'payment_confirmed' => 'boolean',
             'started_at' => 'datetime',
         ];
     }

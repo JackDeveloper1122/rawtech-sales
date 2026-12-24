@@ -126,7 +126,7 @@ class ZendeskImporter
                     }
                     $c->update($fields);
                 } elseif (! $c->won_manual) {
-                    $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [], $c->link_hosts ?? [])]);
+                    $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [], $c->link_hosts ?? [], (bool) $c->payment_confirmed)]);
                 }
             }
         })($chats);
@@ -182,9 +182,11 @@ class ZendeskImporter
         $guess = $this->guess($transcript);
         $department = $chat['department_name'] ?? null;
         $linkHosts = $this->linkHosts($chat, $transcript);
+        $confirmed = $this->paymentConfirmed($transcript);
 
         return [
             'link_hosts' => $linkHosts,
+            'payment_confirmed' => $confirmed,
             'site' => $site,
             'guess' => $guess,
             'category' => $integration->categoryFor($department, $site, $guess),
@@ -197,7 +199,7 @@ class ZendeskImporter
             'transcript' => $transcript,
             'message_count' => count($transcript),
             'agent_message_count' => collect($transcript)->where('author', 'agent')->count(),
-            'outcome' => $this->outcome($integration, $tags, $transcript, $linkHosts),
+            'outcome' => $this->outcome($integration, $tags, $transcript, $linkHosts, $confirmed),
             'started_at' => isset($chat['timestamp']) ? Carbon::parse($chat['timestamp']) : null,
         ];
     }
@@ -307,14 +309,41 @@ class ZendeskImporter
         return array_values(array_unique(array_map(fn ($h) => preg_replace('/^www\./', '', strtolower($h)), $hosts)));
     }
 
+    private const REP_CONFIRMS = '/welcome (aboard|on ?board)|payment (has been |was |is )?(received|processed|confirmed|went through)|'
+        .'(received|got) (a |the )?(payment )?confirmation|order (is|has been) confirmed|invoice has been (paid|cleared)|paid invoice/i';
+    private const CUSTOMER_CONFIRMS = '/^\s*(done|paid|payment (made|done|sent)|it went through|just paid|i (have |just )?paid|payment (is )?complete)\b/i';
+
+    /** After a link was sent, did the chat confirm the payment? (Rep: "welcome aboard", "payment received"; customer: "done", "paid".) */
+    private function paymentConfirmed(array $transcript): bool
+    {
+        $linkSeen = false;
+        foreach ($transcript as $m) {
+            $text = (string) $m['text'];
+            if ($m['author'] === 'agent' && preg_match('#https?://|www\.|\.(com|net|io|co)/|secure (payment |invoice )?link|invoice link#i', $text)) {
+                $linkSeen = true;
+            }
+            if (! $linkSeen) {
+                continue;
+            }
+            if ($m['author'] === 'agent' && preg_match(self::REP_CONFIRMS, $text)) {
+                return true;
+            }
+            if ($m['author'] === 'visitor' && preg_match(self::CUSTOMER_CONFIRMS, $text)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
-     * Won: a "sold" tag, or a payment link sent by a rep / payment page opened by the visitor.
-     * Lost: a rep replied but none of that happened. Unknown: no rep ever replied.
+     * Won: a "sold" tag, or a payment link (sent by a rep or opened by the visitor) AND the payment confirmed in the chat.
+     * Lost: a rep replied but that didn't happen. Unknown: no rep ever replied.
      */
-    private function outcome(Integration $integration, array $tags, array $transcript, array $linkHosts = []): string
+    private function outcome(Integration $integration, array $tags, array $transcript, array $linkHosts = [], bool $confirmed = false): string
     {
         $lower = array_map('strtolower', $tags);
-        if (array_intersect($lower, $integration->wonTags()) || $integration->hasPaymentHost($linkHosts)) {
+        if (array_intersect($lower, $integration->wonTags()) || ($confirmed && $integration->hasPaymentHost($linkHosts))) {
             return 'won';
         }
 

@@ -167,10 +167,10 @@ class IntegrationController extends Controller
             // Only chats with tags or links can be won; check those in PHP (both are JSON).
             $base()->where(fn ($q) => $q->where(fn ($t) => $t->whereNotNull('tags')->where('tags', '!=', '[]'))
                 ->orWhere(fn ($l) => $l->whereNotNull('link_hosts')->where('link_hosts', '!=', '[]')))
-                ->select('id', 'tags', 'link_hosts')->orderBy('id')
+                ->select('id', 'tags', 'link_hosts', 'payment_confirmed')->orderBy('id')
                 ->chunk(2000, function ($rows) use ($won, $integration) {
                     $ids = $rows->filter(fn ($r) => array_intersect(array_map('strtolower', json_decode($r->tags ?? '[]', true) ?: []), $won)
-                        || $integration->hasPaymentHost(json_decode($r->link_hosts ?? '[]', true) ?: []))->pluck('id');
+                        || ($r->payment_confirmed && $integration->hasPaymentHost(json_decode($r->link_hosts ?? '[]', true) ?: [])))->pluck('id');
                     if ($ids->isNotEmpty()) {
                         DB::table('zendesk_chats')->whereIn('id', $ids)->update(['outcome' => 'won']);
                     }
@@ -266,6 +266,7 @@ class IntegrationController extends Controller
             'payment_domains' => $i->paymentDomains(),
             'linked_sites' => $this->linkedSites($i),
             'needs_reread' => $i->chats()->whereNotNull('raw')->whereNull('link_hosts')->exists(),
+            'link_not_paid' => $this->linkNotPaid($i),
             'category' => $i->category,
             'import_months' => $i->import_months,
             'department_categories' => (object) ($i->department_categories ?? []),
@@ -288,6 +289,20 @@ class IntegrationController extends Controller
                 'sample' => $this->sampleShape($i),
             ],
         ];
+    }
+
+    /** Chats where a payment link was sent but no payment was confirmed (follow-up opportunities). */
+    private function linkNotPaid(Integration $i): int
+    {
+        $n = 0;
+        $i->chats()->where('payment_confirmed', false)->whereNotNull('link_hosts')->where('link_hosts', '!=', '[]')
+            ->select('id', 'link_hosts')->chunkById(3000, function ($rows) use (&$n, $i) {
+                foreach ($rows as $r) {
+                    $n += $i->hasPaymentHost($r->link_hosts ?? []) ? 1 : 0;
+                }
+            });
+
+        return $n;
     }
 
     /** Sites reps link to most in chats (from the stored link lists), so missed payment links are easy to spot. */
