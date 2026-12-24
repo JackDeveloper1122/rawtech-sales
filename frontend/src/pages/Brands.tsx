@@ -155,31 +155,55 @@ function AddBrand({ agentNames, onCancel, onSaved }: {
   );
 }
 
+const FACTS: { key: string; label: string; hint: string }[] = [
+  { key: 'about', label: 'About the company', hint: 'Who you are, where you are. The agent only states facts written here.' },
+  { key: 'services', label: 'Services', hint: 'Everything you offer, in plain words.' },
+  { key: 'policies', label: 'Policies', hint: 'Guarantees, refunds, deposits, timelines. Leave out anything you don\'t actually offer.' },
+  { key: 'promo', label: 'Current promotion', hint: 'Only a real promotion. Leave empty for none: the agent never invents discounts.' },
+  { key: 'faqs', label: 'FAQs', hint: 'Common questions and answers.' },
+  { key: 'greeting', label: 'Greeting', hint: 'First message in the chat. Leave empty for the default.' },
+];
+
+interface EditPlan { name: string; price: string; floor: string; features: string }
+
+const toMoney = (minor: number | null | undefined) => (minor == null ? '' : String(minor / 100));
+const toMinor = (v: string) => (v.trim() === '' ? null : Math.round(parseFloat(v) * 100));
+
 function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
-  const { data, error } = useApi<ApiBrand>(`/brands/${id}`);
+  const { user } = useAuth();
+  const { data, error, reload } = useApi<ApiBrand>(`/brands/${id}`);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const isAdmin = user?.role === 'admin';
+  const testUrl = data ? `${window.location.origin}/widget-test.html?brand=${encodeURIComponent(data.key)}` : '';
 
   return (
     <section className="draft" aria-label="Brand details">
       <div className="draft__form">
         {error && <span className="tone-lost">{error}</span>}
         {!data && !error && <span className="muted">Loading…</span>}
-        {data && (
+        {data && !editing && (
           <>
             <span>Brand</span><b>{data.name}</b>
             <span>Website</span><a href={data.url} target="_blank" rel="noreferrer">{data.url}</a>
             <span>Category · Region</span><span>{categoryLabel(data.category)} · {data.region}</span>
             <span>Agent</span><span>{data.agent ?? '-'}</span>
+            <span>Status</span><span>{statusLabel[data.status]}</span>
             <span>Plans</span>
-            <span>{data.plans?.length ? data.plans.map((p) => `${p.name} ${p.price_text}`).join(' · ') : 'None yet'}</span>
-            <span>Add-ons</span>
-            <span>{data.add_ons?.length ? data.add_ons.map((a) => `${a.name} ${a.price_text}${a.unit === 'per_page' ? ' each' : ''}`).join(' · ') : 'None'}</span>
+            <span>{data.plans?.length ? data.plans.map((p) => `${p.name} ${p.price_text}${p.floor != null && p.floor < p.price ? ` (lowest ${p.floor_text})` : ''}`).join(' · ') : 'None yet'}</span>
+            <span>Facts for the agent</span>
+            <span>{FACTS.filter((f) => String(data.profile?.[f.key] ?? '').trim()).map((f) => f.label).join(', ') || 'None yet'}</span>
             <span />
-            <div><button type="button" className="btn" onClick={onClose}>Close</button></div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {isAdmin && <button type="button" className="btn btn--dark" onClick={() => setEditing(true)}>Edit plans &amp; facts</button>}
+              <a className="btn" href={testUrl} target="_blank" rel="noreferrer">Test the chat</a>
+              <button type="button" className="btn" onClick={onClose}>Close</button>
+            </div>
           </>
         )}
+        {data && editing && <BrandEditor brand={data} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); void reload(); }} />}
       </div>
-      {data?.snippet && (
+      {data?.snippet && !editing && (
         <div className="draft__snippet">
           <b>Chat snippet for this site</b>
           <code className="code">{data.snippet}</code>
@@ -188,9 +212,108 @@ function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
               {copied ? 'Copied' : 'Copy snippet'}
             </button>
           </div>
-          <span className="muted">Paste it before &lt;/body&gt; on every page of the site.</span>
+          <span className="muted">Paste it before &lt;/body&gt; on every page of the site. Set the status to Live when you're ready.</span>
         </div>
       )}
     </section>
+  );
+}
+
+function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: () => void; onSaved: () => void }) {
+  const [status, setStatus] = useState(brand.status);
+  const [plans, setPlans] = useState<EditPlan[]>(
+    (brand.plans ?? []).map((p) => ({ name: p.name, price: toMoney(p.price), floor: toMoney(p.floor), features: (p.features ?? []).join('; ') })),
+  );
+  const [facts, setFacts] = useState<Record<string, string>>(
+    Object.fromEntries(FACTS.map((f) => [f.key, String(brand.profile?.[f.key] ?? '')])),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sym = symbol[brand.region];
+  const setPlan = (i: number, patch: Partial<EditPlan>) => setPlans((ps) => ps.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/brands/${brand.id}`, {
+        method: 'PUT',
+        body: {
+          name: brand.name, url: brand.url, category: brand.category, region: brand.region, status,
+          profile: { ...(brand.profile ?? {}), ...facts },
+          plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({
+            name: p.name.trim(),
+            price: toMinor(p.price),
+            floor: toMinor(p.floor),
+            features: p.features.split(';').map((x) => x.trim()).filter(Boolean),
+          })),
+        },
+      });
+      onSaved();
+    } catch (err) {
+      const apiErr = err as ApiError;
+      setError(Object.values(apiErr.errors ?? {})[0]?.[0] ?? apiErr.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const money = (onChange: (v: string) => void) => (e: { target: { value: string } }) => onChange(e.target.value.replace(/[^0-9.]/g, ''));
+
+  return (
+    <form onSubmit={save} style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 14 }} aria-label={`Edit ${brand.name}`}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <b>{brand.name}</b>
+        <label htmlFor="bstatus" className="muted">Status</label>
+        <select id="bstatus" className="field" value={status} onChange={(e) => setStatus(e.target.value as ApiBrand['status'])}>
+          <option value="draft">Draft (test page only)</option><option value="live">Live</option><option value="paused">Paused (chat hidden)</option>
+        </select>
+      </div>
+
+      <div>
+        <b>Price ladder</b>
+        <p className="muted" style={{ margin: '4px 0 8px' }}>The agent starts at the normal price and may come down to the lowest price to close. Anything below goes to a rep for approval. Customers never see the lowest price.</p>
+        <div className="plan-edit plan-edit--head"><span>Plan</span><span>Normal {sym}</span><span>Lowest {sym}</span><span>What's included (separate with ;)</span><span /></div>
+        {plans.map((p, i) => (
+          <div key={i} className="plan-edit" style={{ marginTop: 6 }}>
+            <input className="field" aria-label={`Plan ${i + 1} name`} value={p.name} onChange={(e) => setPlan(i, { name: e.target.value })} />
+            <input className="field" aria-label={`Plan ${i + 1} normal price`} inputMode="decimal" value={p.price} onChange={money((v) => setPlan(i, { price: v }))} />
+            <input className="field" aria-label={`Plan ${i + 1} lowest price`} inputMode="decimal" placeholder="same" value={p.floor} onChange={money((v) => setPlan(i, { floor: v }))} />
+            <input className="field" aria-label={`Plan ${i + 1} features`} value={p.features} onChange={(e) => setPlan(i, { features: e.target.value })} />
+            <button type="button" className="btn btn--link" onClick={() => setPlans((ps) => ps.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+        ))}
+        <button type="button" className="btn btn--link" style={{ marginTop: 6 }} onClick={() => setPlans((ps) => [...ps, { name: '', price: '', floor: '', features: '' }])}>+ Add plan</button>
+      </div>
+
+      <div>
+        <b>Facts the agent may use</b>
+        <p className="muted" style={{ margin: '4px 0 8px' }}>The agent won't claim anything that isn't written here.</p>
+        <div className="facts">
+          {FACTS.map((f) => (
+            <FactField key={f.key} id={`fact-${f.key}`} label={f.label} hint={f.hint} value={facts[f.key] ?? ''} onChange={(v) => setFacts((x) => ({ ...x, [f.key]: v }))} />
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button type="submit" className="btn btn--dark" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        {error && <span className="tone-lost" role="alert">{error}</span>}
+      </div>
+    </form>
+  );
+}
+
+function FactField({ id, label, hint, value, onChange }: { id: string; label: string; hint: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <div>
+        <textarea id={id} className="field" style={{ width: '100%' }} value={value} onChange={(e) => onChange(e.target.value)} />
+        <span className="muted" style={{ fontSize: 12 }}>{hint}</span>
+      </div>
+    </>
   );
 }

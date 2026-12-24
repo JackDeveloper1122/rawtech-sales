@@ -46,6 +46,7 @@ export interface ApiMessage {
   text: string;
   sent_at: string;
   time: string;
+  queued?: boolean;
 }
 
 export interface Approval {
@@ -72,7 +73,7 @@ export interface ApiBrand {
   chats_today: number;
   profile?: Record<string, unknown>;
   currency?: string;
-  plans?: { id: number; name: string; price: number; price_text: string; features: string[] }[];
+  plans?: { id: number; name: string; price: number; floor: number | null; price_text: string; floor_text: string; features: string[] }[];
   add_ons?: { id: number; name: string; price: number; price_text: string; unit: string }[];
   snippet?: string;
 }
@@ -86,6 +87,10 @@ export interface ApiConversation {
   ai_agent: string;
   rep: string | null;
   approval: Approval | null;
+  needs_rep: string | null;
+  needs_rep_note: string | null;
+  hot: boolean;
+  reply_due: string | null;
   won_amount: string | null;
   messages: ApiMessage[];
   past_chats: { id: number; status: string; date: string; won_amount: string | null }[];
@@ -106,7 +111,7 @@ export interface TeamRow {
 
 export interface HomeData {
   stats: { chats: number; handled_by_ai: number; taken_over: number; won: number; revenue: string[] };
-  attention: { conversation_id: number; visitor_id: string; visitor: string; why: string; brand: string; served_by: string; waiting_since: string }[];
+  attention: { conversation_id: number; visitor_id: string; visitor: string; why: string; kind: string; brand: string; served_by: string; waiting_since: string }[];
   team: TeamRow[];
 }
 
@@ -134,4 +139,12 @@ export interface SettingsData {
   shortcuts: { id: number; trigger: string; body: string }[];
   pricing_rules: { id: number; region: Region; category: Category; max_discount_pct: number; approval_over: number; approval_over_text: string; description: string }[];
   regions: { code: Region; name: string; currency: string; symbol: string }[];
+}
+
+export interface AiState {
+  provider: 'anthropic' | 'gemini' | null;
+  provider_label: string;
+  chat_model: string | null;
+  smart_model: string | null;
+  budget: { limit: number; spent: number; level: 'ok' | 'saver' | 'stop'; chats: number; replies: number };
 }

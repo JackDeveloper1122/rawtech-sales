@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import ZendeskTab from './ZendeskTab';
 import { ApiError, api } from '../api/client';
-import type { Category, Region, SettingsData } from '../api/types';
+import type { AiState, Category, Region, SettingsData } from '../api/types';
+import { useApi } from '../api/useApi';
 import { categoryLabel, shiftLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
@@ -15,7 +16,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'zendesk', label: 'Zendesk' },
   { id: 'pricing', label: 'Pricing rules' },
   { id: 'handover', label: 'Handover rules' },
-  { id: 'widget', label: 'Chat widget' },
+  { id: 'widget', label: 'AI agent & budget' },
 ];
 
 const ruleLabels = [
@@ -67,12 +68,7 @@ export default function Settings() {
             </section>
           )}
 
-          {tab === 'widget' && (
-            <section className="section">
-              <h2 style={{ margin: '0 0 8px', fontSize: 14 }}>Chat widget</h2>
-              <p className="muted" style={{ margin: 0 }}>Widget settings (greeting delay, position, AI info icon, human-paced replies) come with the chat widget in Phase 3.</p>
-            </section>
-          )}
+          {tab === 'widget' && <AiTab isAdmin={isAdmin} />}
         </div>
       </div>
     </>
@@ -296,5 +292,70 @@ function PricingTab({ settings, isAdmin, reload }: { settings: SettingsData; isA
         </table>
       </div>
     </Section>
+  );
+}
+
+function AiTab({ isAdmin }: { isAdmin: boolean }) {
+  const { data, error, setData } = useApi<AiState>('/settings/ai', 30000);
+  const [limit, setLimit] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const b = data?.budget;
+  const pct = b && b.limit > 0 ? Math.min(100, (b.spent / b.limit) * 100) : 0;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      setData(await api<AiState>('/settings/ai', { method: 'PUT', body: { monthly_budget_usd: parseFloat(limit) } }));
+      setLimit('');
+      setMsg('Saved');
+    } catch (err) {
+      setMsg(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <h2 style={{ margin: 0, fontSize: 14 }}>AI agent</h2>
+      {error && <span className="tone-lost">{error}</span>}
+      {!data && !error && <span className="muted">Loading…</span>}
+      {data && (
+        <>
+          <div className="facts">
+            <span>Connected AI</span>
+            <span className={data.provider ? 'tone-won' : 'tone-warn'}>{data.provider_label}</span>
+            {data.provider && (<><span>Models</span><span>{data.chat_model} for everyday replies · {data.smart_model} for pricing and closing</span></>)}
+            <span>This month</span>
+            <div>
+              <div className={`meter meter--${b!.level}`} aria-label={`${pct.toFixed(0)}% of budget used`}><i style={{ width: `${pct}%` }} /></div>
+              <span className="muted" style={{ fontSize: 12 }}>${b!.spent.toFixed(2)} of ${b!.limit.toFixed(2)} · {b!.chats} chats · {b!.replies} replies</span>
+            </div>
+            <span>When the budget runs low</span>
+            <span className="muted">At 80% the agent uses only the cheaper model. At 100% it stops and every new message goes to a rep, so you never pay more than the limit.</span>
+          </div>
+          {!data.provider && (
+            <p className="muted" style={{ margin: 0 }}>
+              No AI key yet, so chats go straight to reps. To test for free, add a Gemini key as the GitHub secret <code>GEMINI_API_KEY</code> (test chats only).
+              At launch, add <code>ANTHROPIC_API_KEY</code>; it takes over automatically.
+            </p>
+          )}
+          {data.provider === 'gemini' && (
+            <p className="tone-warn" style={{ margin: 0 }}>Free Gemini keys let Google use chat data. Use made-up test chats only, not real customers.</p>
+          )}
+          {isAdmin && (
+            <form onSubmit={save} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label htmlFor="ai-limit">Monthly limit (USD)</label>
+              <input id="ai-limit" className="field" style={{ width: 100 }} inputMode="decimal" placeholder={String(b!.limit)} value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^0-9.]/g, ''))} />
+              <button type="submit" className="btn btn--dark" disabled={busy || !limit}>Save</button>
+              {msg && <span className="muted">{msg}</span>}
+            </form>
+          )}
+        </>
+      )}
+    </section>
   );
 }

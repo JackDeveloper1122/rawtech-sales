@@ -61,6 +61,11 @@ class WidgetTest extends ApiTestCase
         $this->post('/session', ['page' => 'https://blog.inkwellwriters.com/'], 'https://blog.inkwellwriters.com')->assertOk();
         config(['app.frontend_url' => 'https://rt-sales.websitedemolink.xyz']);
         $this->post('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk(); // dashboard test page
+
+        // A draft brand only works on the test page.
+        Brand::where('public_key', self::KEY)->update(['status' => 'draft']);
+        $this->post('/session', ['page' => 'x'])->assertForbidden();
+        $this->post('/session', ['page' => 'x'], 'https://rt-sales.websitedemolink.xyz')->assertOk();
     }
 
     public function test_agent_replies_with_human_timing_and_scores_the_lead(): void

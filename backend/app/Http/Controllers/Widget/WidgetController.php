@@ -161,11 +161,14 @@ class WidgetController extends Controller
         $host = strtolower((string) parse_url($origin, PHP_URL_HOST));
         $strip = fn (?string $h) => preg_replace('/^www\./', '', strtolower((string) $h));
 
-        $allowed = array_filter([
-            $strip(parse_url($brand->url, PHP_URL_HOST)),
-            $strip(parse_url(config('app.frontend_url'), PHP_URL_HOST)),
-            ...array_map($strip, (array) ($brand->profile['extra_domains'] ?? [])),
-        ]);
+        // Draft brands only work on the dashboard's test page until they're set Live.
+        $allowed = array_filter($brand->status === 'draft'
+            ? [$strip(parse_url(config('app.frontend_url'), PHP_URL_HOST))]
+            : [
+                $strip(parse_url($brand->url, PHP_URL_HOST)),
+                $strip(parse_url(config('app.frontend_url'), PHP_URL_HOST)),
+                ...array_map($strip, (array) ($brand->profile['extra_domains'] ?? [])),
+            ]);
 
         if (in_array($host, ['localhost', '127.0.0.1'], true)) {
             return true;

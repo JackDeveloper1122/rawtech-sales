@@ -157,10 +157,10 @@ export default function ChatWindow() {
           {tab === 'current' ? (
             <div className="transcript" ref={transcriptRef} aria-live="polite">
               {convo.messages.map((m) => (
-                <div key={m.id} className={`transcript__msg${m.author === 'note' ? ' transcript__msg--note' : ''}`}>
+                <div key={m.id} className={`transcript__msg${m.author === 'note' ? ' transcript__msg--note' : ''}${m.queued ? ' transcript__msg--queued' : ''}`}>
                   <div className="transcript__meta">
                     <span className={nameClass[m.author]}>{m.name}</span>
-                    <span className="transcript__time">{m.time}</span>
+                    <span className="transcript__time">{m.queued ? 'typing… visitor sees this in a few seconds' : m.time}</span>
                   </div>
                   <div className="transcript__text">{m.text}</div>
                 </div>
@@ -177,6 +177,13 @@ export default function ChatWindow() {
                   </span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {convo.needs_rep && !convo.approval && isOpen && (
+            <div className="approval" role="status">
+              <span><b>{convo.ai_agent} needs you:</b> {convo.needs_rep_note ?? 'Please take over.'}</span>
+              {isAgent && <button type="button" className="btn btn--green" disabled={busy} onClick={() => run(() => chats.takeOver(activeId))}>Take over</button>}
             </div>
           )}
 
