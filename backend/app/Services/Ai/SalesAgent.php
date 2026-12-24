@@ -177,7 +177,7 @@ class SalesAgent
         if (preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|not now)\b/', $lastVisitor)) {
             return null;
         }
-        if (preg_match('/\?/', $reply) && preg_match($askedContact.'|'.substr($askedName, 1, -1).'/', $reply)) {
+        if (str_contains($reply, '?') && (preg_match($askedContact, $reply) || preg_match($askedName, $reply))) {
             return null; // the reply already asks
         }
         // Never two asks in a row: if we just asked and they didn't answer, wait for the next natural moment.
