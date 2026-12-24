@@ -57,6 +57,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/playbook/won', [PlaybookController::class, 'markWon']);
     Route::post('/playbook/analyze', [PlaybookController::class, 'analyze']);
     Route::post('/playbook/build', [PlaybookController::class, 'build']);
+    Route::get('/playbook/export', [PlaybookController::class, 'export']);
+    Route::post('/playbook/import', [PlaybookController::class, 'import']);
     Route::post('/playbook/entries', [PlaybookController::class, 'store']);
     Route::put('/playbook/entries/{entry}', [PlaybookController::class, 'update']);
     Route::delete('/playbook/entries/{entry}', [PlaybookController::class, 'destroy']);

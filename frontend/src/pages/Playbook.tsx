@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, api } from '../api/client';
+import { ApiError, api, downloadFile } from '../api/client';
 import { useApi } from '../api/useApi';
 import type { Category, Region } from '../api/types';
 import { useAuth } from '../state/auth';
@@ -59,6 +59,25 @@ export default function Playbook() {
     } catch (e) { setErr(errorText(e)); setMsg(null); } finally { setBusy(null); await reload(); }
   };
 
+  const exportChats = async () => {
+    setBusy('export'); setErr(null);
+    try {
+      await downloadFile(`/playbook/export?${q}`, `training-chats-${agent.region}-${agent.category}.json`);
+      setMsg('Downloaded. Put the file in a folder, connect that folder to the Claude chat, and ask Claude to write the playbook from it.');
+    } catch (e) { setErr(errorText(e)); } finally { setBusy(null); }
+  };
+
+  const importPlaybook = async (file: File) => {
+    setBusy('import'); setErr(null);
+    try {
+      const parsed = JSON.parse(await file.text()) as { entries?: unknown[] } | unknown[];
+      const entries = Array.isArray(parsed) ? parsed : parsed.entries;
+      if (!Array.isArray(entries) || entries.length === 0) throw new Error('That file has no playbook entries.');
+      const r = await api<{ imported: number }>('/playbook/import', { body: { ...agent, entries } });
+      setMsg(`Imported ${r.imported} playbook points as drafts. Review and approve them below.`);
+    } catch (e) { setErr(e instanceof SyntaxError ? 'That file isn’t valid JSON.' : errorText(e)); } finally { setBusy(null); await reload(); }
+  };
+
   const markWon = async () => {
     const items = wonText.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
     if (!items.length) return;
@@ -98,14 +117,27 @@ export default function Playbook() {
               <span className="muted">{s.won_total} won chats for {name} · {s.won_marked_by_team} from your team</span>
             </div>
             <div className="pb-step">
-              <b>2. Read the chats</b>
+              <b>2. Write it with Claude (free)</b>
+              <span className="muted">Download the best won chats plus some that didn’t buy (names, emails, numbers and links removed), have Claude write the playbook, then upload it.</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn--dark" disabled={!!busy || s.won_total === 0} onClick={() => { void exportChats(); }}>{busy === 'export' ? 'Preparing…' : 'Download chats'}</button>
+                <label className={`btn${busy ? ' btn--disabled' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', cursor: busy ? 'not-allowed' : 'pointer' }}>
+                  {busy === 'import' ? 'Uploading…' : 'Upload playbook'}
+                  <input type="file" accept=".json,application/json" className="sr-only" disabled={!!busy}
+                    onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importPlaybook(f); }} />
+                </label>
+              </div>
+              <span className="muted">{s.won_total} won chats available</span>
+            </div>
+            <div className="pb-step">
+              <b>Or: let the app read them (API key)</b>
               <span className="muted">The AI reads every won chat, plus up to 300 chats that didn’t buy, and takes notes on how the rep sold.</span>
               <div className="pb-progress"><span style={{ width: `${s.won_total ? Math.round((s.won_read / s.won_total) * 100) : 0}%` }} /></div>
               <span className="muted">{s.won_read} / {s.won_total} won · {s.lost_read} / {s.lost_target} comparison</span>
               <div><button type="button" className="btn btn--dark" disabled={!!busy || !s.ai_ready || s.won_total === 0} onClick={() => { void readChats(); }}>{busy === 'read' ? 'Reading…' : 'Read chats'}</button></div>
             </div>
             <div className="pb-step">
-              <b>3. Write the playbook</b>
+              <b>…then write the playbook (API key)</b>
               <span className="muted">Turns the notes into points for each part of the sale. Approved points are kept when you rewrite.</span>
               <div><button type="button" className="btn btn--dark" disabled={!!busy || !s.ai_ready || s.won_read < 3} onClick={() => { void build(); }}>{busy === 'build' ? 'Writing…' : s.entries ? 'Rewrite drafts' : 'Write playbook'}</button></div>
             </div>

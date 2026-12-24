@@ -100,4 +100,42 @@ class PlaybookTest extends ApiTestCase
         $this->postJson('/api/playbook/analyze', ['category' => 'ebook', 'region' => 'US'])->assertForbidden();
         $this->putJson("/api/playbook/entries/{$deadline->id}", ['status' => 'draft'])->assertForbidden();
     }
+
+    public function test_export_removes_personal_details_and_import_loads_a_playbook(): void
+    {
+        $this->asAdmin();
+        ZendeskChat::create([
+            'integration_id' => $this->zd->id, 'zendesk_id' => 'zx', 'visitor_name' => 'Sarah Jones', 'agent_names' => ['Harry Smith'],
+            'visitor_email' => 's@x.com', 'outcome' => 'won', 'won_manual' => true, 'category' => 'ebook', 'message_count' => 4, 'agent_message_count' => 2, 'tags' => [],
+            'transcript' => [
+                ['author' => 'visitor', 'text' => 'Hi I am Sarah, email sarah.j@gmail.com, call +1 (415) 555-0199'],
+                ['author' => 'agent', 'text' => 'Hey Sarah! Harry here. Pay at https://digital-payutility.com/pay/88123 or see bookwritingleague.com/samples'],
+                ['author' => 'visitor', 'text' => 'my card 4242 4242 4242 4242 ok'],
+                ['author' => 'agent', 'text' => 'thanks, 50% now and the rest on delivery'],
+            ],
+        ]);
+
+        $res = $this->get('/api/playbook/export?category=ebook&region=US')->assertOk();
+        $this->assertStringContainsString('attachment; filename="training-chats-US-ebook-', $res->headers->get('Content-Disposition'));
+        $chat = collect($res->json('won'))->firstWhere('chat', ZendeskChat::where('zendesk_id', 'zx')->value('id'));
+        $text = json_encode($chat['transcript']);
+
+        foreach (['Sarah', 'Harry', 'sarah.j@gmail.com', '555-0199', '4242', 'digital-payutility', 'bookwritingleague'] as $leak) {
+            $this->assertStringNotContainsString($leak, $text, "leaked: $leak");
+        }
+        $this->assertStringContainsString('[payment link]', $text);
+        $this->assertStringContainsString('[link]', $text);
+        $this->assertStringContainsString('50% now', $text);
+        $this->assertSame('REP', $chat['transcript'][1]['who']);
+        $this->assertTrue($chat['picked_by_team']);
+
+        $this->postJson('/api/playbook/import', ['category' => 'ebook', 'region' => 'US', 'entries' => [
+            ['section' => 'pricing', 'title' => 'Offer 50/50', 'guidance' => 'Half now, half on delivery.', 'examples' => ['50% now and the rest on delivery'], 'source_chats' => [1]],
+            ['section' => 'closing', 'title' => '', 'guidance' => 'skipped'],
+        ]])->assertOk()->assertJsonPath('imported', 1);
+        $this->assertSame('pricing', PlaybookEntry::firstOrFail()->section);
+
+        $this->asRep();
+        $this->get('/api/playbook/export?category=ebook&region=US')->assertForbidden();
+    }
 }

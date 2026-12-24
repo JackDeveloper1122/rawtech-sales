@@ -173,6 +173,83 @@ TXT;
         );
     }
 
+    /**
+     * Chats to train from, with personal details removed: the best won chats (team picks first, then the longest)
+     * and the longest chats that didn't buy. Used to write the playbook outside the app (Option B).
+     */
+    public function export(string $category, Region $region, int $wonLimit = 150, int $lostLimit = 60): array
+    {
+        $pick = fn ($q, $limit) => $q->orderByDesc('agent_message_count')->limit($limit)
+            ->get(['id', 'zendesk_id', 'outcome', 'won_manual', 'site', 'visitor_name', 'agent_names', 'transcript', 'started_at', 'message_count'])
+            ->map(fn (ZendeskChat $c) => [
+                'chat' => $c->id,
+                'outcome' => $c->outcome,
+                'picked_by_team' => $c->won_manual,
+                'site' => $c->site,
+                'date' => $c->started_at?->toDateString(),
+                'messages' => $c->message_count,
+                'transcript' => self::redactTranscript($c->transcript ?? [], $c->visitor_name, $c->agent_names ?? []),
+            ])->all();
+
+        return [
+            'agent' => ['category' => $category, 'region' => $region->code],
+            'exported_at' => now()->toIso8601String(),
+            'note' => 'Names, emails, phone numbers, long numbers and links are replaced with placeholders. [payment link] marks a link to a payment site.',
+            'won' => $pick($this->chats($category, $region)->where('outcome', 'won')->where('message_count', '>', 1)->orderByDesc('won_manual'), $wonLimit),
+            'not_won' => $pick($this->chats($category, $region)->where('outcome', 'lost')->where('message_count', '>', 3), $lostLimit),
+        ];
+    }
+
+    /** @return array<int, array{who:string, text:string}> */
+    public static function redactTranscript(array $transcript, ?string $visitorName, array $agentNames): array
+    {
+        $names = collect(array_merge([$visitorName], $agentNames))
+            ->filter()->flatMap(fn ($n) => preg_split('/\s+/', trim((string) $n)))->filter(fn ($n) => mb_strlen($n) >= 3)
+            ->reject(fn ($n) => preg_match('/^visitor$/i', $n))->unique()->values();
+
+        return array_map(function ($m) use ($names) {
+            $t = (string) $m['text'];
+            $t = preg_replace('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', '[email]', $t);
+            $t = preg_replace_callback('#(?:https?://|www\.)\S+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|co|uk|au|io|us|online|info|biz|xyz)(?:/\S*)?#i', function ($x) {
+                return preg_match('/payutility|securepayment|stripe|paypal|checkout|invoice|pay\b/i', $x[0]) ? '[payment link]' : '[link]';
+            }, $t);
+            $t = preg_replace('/(?<!\w)\+?\d[\d\s().\-]{6,}\d(?!\w)/', '[number]', $t);
+            foreach ($names as $n) {
+                $t = preg_replace('/\b'.preg_quote($n, '/').'\b/iu', '[name]', $t);
+            }
+
+            return ['who' => $m['author'] === 'agent' ? 'REP' : 'CUSTOMER', 'text' => $t];
+        }, $transcript);
+    }
+
+    /** Load a playbook written outside the app. Replaces drafts; approved points stay. */
+    public function import(string $category, Region $region, array $entries): int
+    {
+        $count = 0;
+        DB::transaction(function () use ($category, $region, $entries, &$count) {
+            PlaybookEntry::where('category', $category)->where('region_id', $region->id)->where('status', 'draft')->delete();
+            foreach (array_values($entries) as $i => $e) {
+                if (! is_array($e) || blank($e['title'] ?? null) || blank($e['guidance'] ?? null)) {
+                    continue;
+                }
+                PlaybookEntry::create([
+                    'category' => $category,
+                    'region_id' => $region->id,
+                    'section' => in_array($e['section'] ?? '', PlaybookEntry::SECTIONS, true) ? $e['section'] : 'tone',
+                    'title' => mb_substr((string) $e['title'], 0, 250),
+                    'guidance' => mb_substr((string) $e['guidance'], 0, 3000),
+                    'examples' => array_slice(array_map(fn ($x) => mb_substr((string) $x, 0, 500), (array) ($e['examples'] ?? [])), 0, 3),
+                    'source_chat_ids' => array_values(array_filter(array_map('intval', (array) ($e['source_chats'] ?? [])))),
+                    'status' => 'draft',
+                    'sort' => $i,
+                ]);
+                $count++;
+            }
+        });
+
+        return $count;
+    }
+
     /** Write (or rewrite) the draft playbook for one agent from all notes. Approved points are kept. */
     public function build(string $category, Region $region): array
     {

@@ -62,6 +62,30 @@ class PlaybookController extends Controller
         return $this->guard(fn () => $this->playbook->analyze($category, $region));
     }
 
+    /** Download chats (personal details removed) to write the playbook outside the app. */
+    public function export(Request $request): JsonResponse
+    {
+        $this->admin($request);
+        [$category, $region] = $this->agent($request);
+        $limits = $request->validate(['won' => ['nullable', 'integer', 'min:1', 'max:1000'], 'not_won' => ['nullable', 'integer', 'min:0', 'max:1000']]);
+        @set_time_limit(120);
+
+        $data = $this->playbook->export($category, $region, $limits['won'] ?? 150, $limits['not_won'] ?? 60);
+        $file = "training-chats-{$region->code}-{$category}-".now()->format('Y-m-d').'.json';
+
+        return response()->json($data, 200, ['Content-Disposition' => 'attachment; filename="'.$file.'"'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** Upload a playbook file: {"entries":[{section,title,guidance,examples,source_chats}]} */
+    public function import(Request $request): JsonResponse
+    {
+        $this->admin($request);
+        [$category, $region] = $this->agent($request);
+        $data = $request->validate(['entries' => ['required', 'array', 'min:1', 'max:300']]);
+
+        return response()->json(['imported' => $this->playbook->import($category, $region, $data['entries'])]);
+    }
+
     /** Write the draft playbook from the notes. */
     public function build(Request $request): JsonResponse
     {
