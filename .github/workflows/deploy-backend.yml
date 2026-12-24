@@ -2,9 +2,11 @@ name: Deploy backend to StackCP
 # Secrets: SSH_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
 
 on:
-  push:
+  # Deploy only after "Backend tests" passes on main.
+  workflow_run:
+    workflows: ["Backend tests"]
+    types: [completed]
     branches: [main]
-    paths: ['backend/**', '.github/workflows/deploy-backend.yml']
   workflow_dispatch:
 
 concurrency:
@@ -19,10 +21,13 @@ env:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: shivammathur/setup-php@v2
         with:
