@@ -91,6 +91,7 @@ class SalesAgent
             $data = Claude::parseJson($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
+            \App\Models\AppSetting::put('ai_last_error', ['message' => mb_substr($e->getMessage(), 0, 300), 'at' => now()->toIso8601String()]);
             $this->fallback($c, 'error');
 
             return;

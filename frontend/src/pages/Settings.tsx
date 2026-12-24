@@ -346,6 +346,18 @@ function AiTab({ isAdmin }: { isAdmin: boolean }) {
           {data.provider === 'gemini' && (
             <p className="tone-warn" style={{ margin: 0 }}>Free Gemini keys let Google use chat data. Use made-up test chats only, not real customers.</p>
           )}
+          {data.last_error && (
+            <p className="tone-lost" style={{ margin: 0 }}>Last AI error ({new Date(data.last_error.at).toLocaleString()}): {data.last_error.message}</p>
+          )}
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button type="button" className="btn" disabled={busy} onClick={async () => {
+                setBusy(true); setMsg(null);
+                try { const r = await api<AiState>('/settings/ai/test', { method: 'POST' }); setData(r); setMsg(r.message ?? null); }
+                catch (err) { setMsg(errorText(err)); } finally { setBusy(false); }
+              }}>Test connection</button>
+            </div>
+          )}
           {isAdmin && (
             <form onSubmit={save} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <label htmlFor="ai-limit">Monthly limit (USD)</label>

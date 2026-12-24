@@ -109,6 +109,23 @@ class SettingsController extends Controller
         return response()->json($this->aiState($model, $budget));
     }
 
+    /** Sends one tiny request to the connected AI and reports the result. */
+    public function testAi(Request $request, ChatModel $model, Budget $budget): JsonResponse
+    {
+        $this->admin($request);
+        if (! $model->provider()) {
+            return response()->json(['ok' => false, 'message' => 'No AI key is connected.'] + $this->aiState($model, $budget));
+        }
+        try {
+            $res = $model->complete('chat', 'Reply with the JSON object {"ok": true} and nothing else.', [['role' => 'user', 'content' => 'ping']], 20);
+            AppSetting::put('ai_last_error', null);
+
+            return response()->json(['ok' => true, 'message' => 'Connected: '.$res['model'].' answered.'] + $this->aiState($model, $budget));
+        } catch (\Throwable $e) {
+            return response()->json(['ok' => false, 'message' => mb_substr($e->getMessage(), 0, 300)] + $this->aiState($model, $budget));
+        }
+    }
+
     private function aiState(ChatModel $model, Budget $budget): array
     {
         $provider = $model->provider();
@@ -123,6 +140,7 @@ class SettingsController extends Controller
             'chat_model' => $model->model('chat'),
             'smart_model' => $model->model('smart'),
             'budget' => $budget->summary(),
+            'last_error' => AppSetting::get('ai_last_error'),
         ];
     }
 
