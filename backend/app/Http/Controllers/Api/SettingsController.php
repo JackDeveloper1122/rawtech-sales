@@ -117,10 +117,12 @@ class SettingsController extends Controller
             return response()->json(['ok' => false, 'message' => 'No AI key is connected.'] + $this->aiState($model, $budget));
         }
         try {
+            $t = microtime(true);
             $res = $model->complete('chat', 'Reply with the JSON object {"ok": true} and nothing else.', [['role' => 'user', 'content' => 'ping']], 20);
             AppSetting::put('ai_last_error', null);
+            $secs = round(microtime(true) - $t, 1);
 
-            return response()->json(['ok' => true, 'message' => 'Connected: '.$res['model'].' answered.'] + $this->aiState($model, $budget));
+            return response()->json(['ok' => true, 'message' => "Connected: {$res['model']} answered in {$secs}s."] + $this->aiState($model, $budget));
         } catch (\Throwable $e) {
             return response()->json(['ok' => false, 'message' => mb_substr($e->getMessage(), 0, 300)] + $this->aiState($model, $budget));
         }

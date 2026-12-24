@@ -14,8 +14,8 @@ return [
     // Free key for testing the live agent before launch. Free-tier data may be used by Google: test chats only.
     'gemini' => [
         'key' => env('GEMINI_API_KEY'),
-        'chat_model' => env('GEMINI_CHAT_MODEL', 'gemini-flash-latest'),
-        'smart_model' => env('GEMINI_SMART_MODEL', 'gemini-flash-latest'),
+        'chat_model' => env('GEMINI_CHAT_MODEL', 'gemini-flash-lite-latest'),
+        'smart_model' => env('GEMINI_SMART_MODEL', 'gemini-flash-lite-latest'),
     ],
 
     // Live sales agent. provider: auto (Claude if its key is set, else Gemini), anthropic, gemini, off.

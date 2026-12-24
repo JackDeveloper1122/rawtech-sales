@@ -91,6 +91,14 @@ class SalesAgent
             $data = Claude::parseJson($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
+            // One quiet retry before calling a rep: the visitor just sees "typing…" a little longer.
+            $lastVisitor = (int) $c->messages()->where('author', 'visitor')->max('id');
+            if (Cache::add("agent-retry-{$c->id}-{$lastVisitor}", 1, 600)) {
+                \App\Models\AppSetting::put('ai_last_error', ['message' => mb_substr($e->getMessage(), 0, 300), 'at' => now()->toIso8601String()]);
+                $c->update(['reply_due_at' => now()->addSecond()]);
+
+                return;
+            }
             \App\Models\AppSetting::put('ai_last_error', ['message' => mb_substr($e->getMessage(), 0, 300), 'at' => now()->toIso8601String()]);
             $this->fallback($c, 'error');
 

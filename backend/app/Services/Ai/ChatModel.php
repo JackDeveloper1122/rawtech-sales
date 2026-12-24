@@ -118,8 +118,8 @@ class ChatModel
             'parts' => [['text' => $m['content']]],
         ], $messages);
 
-        $send = fn (bool $noThinking) => Http::withHeaders(['x-goog-api-key' => config('services.gemini.key')])
-            ->acceptJson()->timeout(45)->retry(2, 1500, $this->retryable(), throw: false)
+        $send = fn (?array $thinking) => Http::withHeaders(['x-goog-api-key' => config('services.gemini.key')])
+            ->acceptJson()->connectTimeout(8)->timeout(25)->retry(1, 1000, fn ($e) => $e instanceof RequestException && in_array($e->response->status(), [429, 500, 503], true), throw: false)
             ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
                 'systemInstruction' => ['parts' => [['text' => $system]]],
                 'contents' => $contents,
@@ -129,13 +129,17 @@ class ChatModel
                     'responseMimeType' => 'application/json',
                     'temperature' => 0.7,
                     // Chat replies don't need thinking: it's slower and eats the reply budget.
-                    'thinkingConfig' => $noThinking ? ['thinkingBudget' => 0] : null,
+                    'thinkingConfig' => $thinking,
                 ]),
             ]);
 
-        $res = $send(true);
-        if ($res->status() === 400 && str_contains(strtolower((string) $res->json('error.message')), 'thinking')) {
-            $res = $send(false); // model that can't switch thinking off
+        // Older models switch thinking off with a budget of 0, newer ones use the lowest level; try in that order.
+        $res = null;
+        foreach ([['thinkingBudget' => 0], ['thinkingLevel' => 'minimal'], ['thinkingLevel' => 'low'], null] as $thinking) {
+            $res = $send($thinking);
+            if (! ($res->status() === 400 && str_contains(strtolower((string) $res->json('error.message')), 'think'))) {
+                break;
+            }
         }
 
         if (! $res->successful()) {
