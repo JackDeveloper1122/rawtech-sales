@@ -321,3 +321,16 @@ button { cursor: pointer; }
 .zd-sorted { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
 .field--suggested { color: var(--text-faint); font-style: italic; }
 .zd-chip--on { background: #E6F4EA; color: #137333; cursor: default; }
+
+/* Playbook */
+.pb-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; padding-bottom: 14px; }
+.pb-step { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: #fff; }
+.pb-progress { height: 6px; background: var(--panel); border-radius: 3px; overflow: hidden; }
+.pb-progress span { display: block; height: 100%; background: #22A861; transition: width .3s; }
+.pb-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; }
+.pb-entry { border: 1px solid var(--line); border-left: 3px solid #D0D5DD; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.pb-entry--ok { border-left-color: #22A861; }
+.pb-entry__head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pb-entry p { margin: 0; }
+.pb-examples { margin: 0; padding-left: 18px; color: var(--text-muted); font-style: italic; }
+.pb-step code { font-family: 'JetBrains Mono Variable', monospace; font-size: 12px; }

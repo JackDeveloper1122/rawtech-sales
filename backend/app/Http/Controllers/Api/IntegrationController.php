@@ -163,7 +163,7 @@ class IntegrationController extends Controller
         $won = $integration->wonTags();
         DB::transaction(function () use ($integration, $won) {
             $base = fn () => DB::table('zendesk_chats')->where('integration_id', $integration->id);
-            $base()->update(['outcome' => DB::raw("case when agent_message_count > 0 then 'lost' else 'unknown' end")]);
+            $base()->where('won_manual', false)->update(['outcome' => DB::raw("case when agent_message_count > 0 then 'lost' else 'unknown' end")]);
             // Only chats with tags or links can be won; check those in PHP (both are JSON).
             $base()->where(fn ($q) => $q->where(fn ($t) => $t->whereNotNull('tags')->where('tags', '!=', '[]'))
                 ->orWhere(fn ($l) => $l->whereNotNull('link_hosts')->where('link_hosts', '!=', '[]')))

@@ -2,6 +2,14 @@
 
 return [
 
+    // Claude API for reading chats and writing the playbook.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'notes_model' => env('ANTHROPIC_NOTES_MODEL', 'claude-haiku-5-5'),
+        'playbook_model' => env('ANTHROPIC_PLAYBOOK_MODEL', 'claude-sonnet-5-5'),
+    ],
+
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

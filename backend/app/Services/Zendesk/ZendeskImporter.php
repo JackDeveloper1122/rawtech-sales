@@ -120,8 +120,12 @@ class ZendeskImporter
             foreach ($chats as $c) {
                 $raw = $c->raw ? json_decode($c->raw, true) : null;
                 if (is_array($raw)) {
-                    $c->update($this->fields($integration, $raw));
-                } else {
+                    $fields = $this->fields($integration, $raw);
+                    if ($c->won_manual) {
+                        $fields['outcome'] = 'won';
+                    }
+                    $c->update($fields);
+                } elseif (! $c->won_manual) {
                     $c->update(['outcome' => $this->outcome($integration, $c->tags ?? [], $c->transcript ?? [], $c->link_hosts ?? [])]);
                 }
             }
@@ -149,10 +153,12 @@ class ZendeskImporter
             return false;
         }
 
-        ZendeskChat::updateOrCreate(
-            ['integration_id' => $integration->id, 'zendesk_id' => $id],
-            $this->fields($integration, $chat) + ['raw' => json_encode($chat)],
-        );
+        $fields = $this->fields($integration, $chat) + ['raw' => json_encode($chat)];
+        $existing = ZendeskChat::where('integration_id', $integration->id)->where('zendesk_id', $id)->first(['id', 'won_manual']);
+        if ($existing?->won_manual) {
+            $fields['outcome'] = 'won'; // the team marked it won; keep that
+        }
+        ZendeskChat::updateOrCreate(['integration_id' => $integration->id, 'zendesk_id' => $id], $fields);
 
         return true;
     }

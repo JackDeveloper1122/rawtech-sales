@@ -14,6 +14,7 @@ import History from './pages/History';
 import Monitor from './pages/Monitor';
 import Brands from './pages/Brands';
 import Settings from './pages/Settings';
+import Playbook from './pages/Playbook';
 
 /** Zendesk sends the admin back to the dashboard with ?code=…&state=… after they click Allow. */
 function ZendeskReturn() {
@@ -56,6 +57,7 @@ function Workspace() {
               <Route path="/history" element={<History />} />
               <Route path="/monitor" element={<Monitor />} />
               <Route path="/brands" element={<Brands />} />
+              <Route path="/playbook" element={<Playbook />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

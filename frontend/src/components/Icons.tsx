@@ -21,3 +21,12 @@ export const SettingsIcon = (p: P) => (
 export const TeamIcon = (p: P) => (
   <svg aria-hidden="true" className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="12" r="5" /><circle cx="16" cy="12" r="5" /></svg>
 );
+
+export function PlaybookIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 2.5h7.5L13 5v8.5H3z" />
+      <path d="M5.5 7h5M5.5 9.5h5M5.5 12h3" />
+    </svg>
+  );
+}

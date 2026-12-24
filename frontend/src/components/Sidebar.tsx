@@ -3,7 +3,7 @@ import logoMark from '../assets/logo-mark.svg';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
-import { BrandsIcon, HistoryIcon, HomeIcon, MonitorIcon, SettingsIcon, TeamIcon, VisitorsIcon } from './Icons';
+import { BrandsIcon, HistoryIcon, HomeIcon, MonitorIcon, PlaybookIcon, SettingsIcon, TeamIcon, VisitorsIcon } from './Icons';
 import type { Rep } from '../api/types';
 
 const links = [
@@ -12,6 +12,7 @@ const links = [
   { to: '/history', label: 'History', Icon: HistoryIcon },
   { to: '/monitor', label: 'Monitor', Icon: MonitorIcon },
   { to: '/brands', label: 'Brands', Icon: BrandsIcon },
+  { to: '/playbook', label: 'Playbook', Icon: PlaybookIcon },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 

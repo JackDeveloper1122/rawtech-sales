@@ -16,8 +16,14 @@ class ZendeskChat extends Model
             'tags' => 'array',
             'transcript' => 'array',
             'link_hosts' => 'array',
+            'won_manual' => 'boolean',
             'started_at' => 'datetime',
         ];
+    }
+
+    public function note(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ChatNote::class);
     }
 
     public function integration(): BelongsTo

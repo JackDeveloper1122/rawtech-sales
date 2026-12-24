@@ -108,6 +108,16 @@ jobs:
           ENV
           $SSH "cd ~/$APP_DIR && sed -i 's/^ *//; s#__HOME__#'\$HOME'#' .env && php artisan key:generate --force"
 
+      - name: Put API keys into the server .env
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::notice::ANTHROPIC_API_KEY secret not set yet (chat reading stays off)."; exit 0; fi
+          # Sent over stdin so the key never appears in logs or the remote command line.
+          printf '%s\n' "$ANTHROPIC_API_KEY" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r K && grep -v "^ANTHROPIC_API_KEY=" .env > .env.tmp && printf "ANTHROPIC_API_KEY=%s\n" "$K" >> .env.tmp && chmod 600 .env.tmp && mv .env.tmp .env && echo set'
+          echo "::notice::Anthropic API key is set on the server."
+
       - name: Publish public files
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"

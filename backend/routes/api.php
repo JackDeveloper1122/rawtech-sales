@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\IntegrationController;
+use App\Http\Controllers\Api\PlaybookController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\VisitorController;
 use Illuminate\Support\Facades\Route;
@@ -51,4 +52,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/integrations/{integration}/reread', [IntegrationController::class, 'reread']);
     Route::put('/integrations/{integration}', [IntegrationController::class, 'update']);
     Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy']);
+
+    Route::get('/playbook', [PlaybookController::class, 'show']);
+    Route::post('/playbook/won', [PlaybookController::class, 'markWon']);
+    Route::post('/playbook/analyze', [PlaybookController::class, 'analyze']);
+    Route::post('/playbook/build', [PlaybookController::class, 'build']);
+    Route::post('/playbook/entries', [PlaybookController::class, 'store']);
+    Route::put('/playbook/entries/{entry}', [PlaybookController::class, 'update']);
+    Route::delete('/playbook/entries/{entry}', [PlaybookController::class, 'destroy']);
 });
