@@ -466,7 +466,7 @@ class SalesAgent
         ];
         $text = preg_replace(array_keys($patterns), array_values($patterns), $text);
         $text = preg_replace(['/[ \t]{2,}/', '/ *\n */'], [' ', "\n"], trim($text));
-        X // list items on their own lines
+        $text = preg_replace('/([.!?:])[ \t]+(- [A-Za-z])/', "$1\n$2", $text); // list items on their own lines
         $text = preg_replace(['/,[ \t]*,/', '/[ \t]+([,.!?])/'], [',', '$1'], $text);
 
         return $text !== '' ? mb_strtoupper(mb_substr($text, 0, 1)).mb_substr($text, 1) : '';
