@@ -4,6 +4,7 @@ import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
 import { useLive } from '../state/live';
 import { PageHeader, Section, Segmented, TableNote } from '../components/ui';
+import { VisitorDetails, placeName } from '../components/VisitorDetails';
 
 type GroupBy = 'activity' | 'brand' | 'lead';
 
@@ -13,7 +14,9 @@ export default function Visitors() {
   const [view, setView] = useState<'list' | 'visual'>('list');
   const [groupBy, setGroupBy] = useState<GroupBy>('activity');
   const [q, setQ] = useState('');
+  const [card, setCard] = useState<string | null>(null);
 
+  const cardVisitor = card ? [...(visitors?.served ?? []), ...(visitors?.browsing ?? [])].find((v) => v.id === card) ?? null : null;
   const all = useMemo(() => [...(visitors?.served ?? []), ...(visitors?.browsing ?? [])], [visitors]);
   const filtered = all.filter((v) => {
     const s = q.trim().toLowerCase();
@@ -72,27 +75,29 @@ export default function Visitors() {
             <table className="table" style={{ minWidth: 900 }}>
               <thead><tr>
                 <th scope="col" style={{ width: '3%' }}><span className="sr-only">Type</span></th>
-                <th scope="col" style={{ width: '17%' }}>Visitor</th>
-                <th scope="col" style={{ width: '9%' }}>Last seen</th>
-                <th scope="col" style={{ width: '13%' }}>Served by</th>
-                <th scope="col" style={{ width: '27%' }}>Viewing</th>
-                <th scope="col" style={{ width: '13%' }}>Brand</th>
-                <th scope="col" style={{ width: '9%' }}>Lead</th>
-                <th scope="col" style={{ width: '9%' }}>Visits</th>
+                <th scope="col" style={{ width: '15%' }}>Visitor</th>
+                <th scope="col" style={{ width: '8%' }}>Last seen</th>
+                <th scope="col" style={{ width: '11%' }}>Served by</th>
+                <th scope="col" style={{ width: '24%' }}>Viewing</th>
+                <th scope="col" style={{ width: '15%' }}>Location</th>
+                <th scope="col" style={{ width: '11%' }}>Brand</th>
+                <th scope="col" style={{ width: '8%' }}>Lead</th>
+                <th scope="col" style={{ width: '5%' }}>Visits</th>
               </tr></thead>
               <tbody>
-                {rows.length === 0 && <TableNote cols={8}>None</TableNote>}
+                {rows.length === 0 && <TableNote cols={9}>None</TableNote>}
                 {rows.map((v) => (
                   <tr key={v.id}>
                     <td><span className="type-icon" style={{ background: v.state === 'chatting' ? '#8BC34A' : '#B0B6BC' }} /></td>
                     <th scope="row">
                       {v.conversation_id
                         ? <button type="button" className="btn btn--link" onClick={() => open(v)}>{v.name}</button>
-                        : v.name}
+                        : <button type="button" className="btn btn--link" onClick={() => setCard(v.id)}>{v.name}</button>}
                     </th>
                     <td>{ago(v.last_seen_at)}</td>
                     <td>{v.served_by ?? '-'}</td>
-                    <td className="cell-ellipsis"><span className="count-chip">{v.path.length}</span>{v.viewing ?? '-'}</td>
+                    <td className="cell-ellipsis" title={v.viewing_url ?? ''}><span className="count-chip">{v.path.length}</span>{v.viewing ?? '-'}</td>
+                    <td className="cell-ellipsis" title={v.ip ?? ''}>{placeName(v)}</td>
                     <td>{v.brand}</td>
                     <td className={v.lead_label === 'Hot' ? 'tone-hot' : ''}>{v.lead_score ? `${v.lead_label} ${v.lead_score}` : '-'}</td>
                     <td>{v.visits || '-'}</td>
@@ -103,6 +108,21 @@ export default function Visitors() {
           </div>
         </Section>
       ))}
+      {cardVisitor && (
+        <aside className="visitor-card" aria-label={`Visitor ${cardVisitor.name}`}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <b style={{ fontSize: 15 }}>{cardVisitor.name}</b>
+            <button type="button" className="btn btn--link" onClick={() => setCard(null)}>Close</button>
+          </div>
+          <span className="muted">{cardVisitor.brand} · {cardVisitor.online ? 'Online now' : `Last seen ${ago(cardVisitor.last_seen_at)}`} · {cardVisitor.visits} visit{cardVisitor.visits === 1 ? '' : 's'}</span>
+          <VisitorDetails visitor={cardVisitor} mapHeight={170} />
+          <div className="side-box">
+            <b>Visitor path</b>
+            {cardVisitor.path.length === 0 && <span className="muted">-</span>}
+            {cardVisitor.path.map((p, i) => <span key={`${p}-${i}`} className="muted">{p}</span>)}
+          </div>
+        </aside>
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Visitor;
 use App\Services\AgentResolver;
+use App\Services\VisitorInfo;
 use App\Services\Ai\SalesAgent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,7 @@ class WidgetController extends Controller
         }
 
         $this->trackPage($visitor, $in, true);
+        $this->trackDevice($request, $visitor, $in);
         $chat = $this->openChat($visitor);
 
         return response()->json($this->settings($brand) + [
@@ -259,10 +261,32 @@ class WidgetController extends Controller
 
         $seconds = (int) ($in['seconds'] ?? 0);
         $visitor->update([
+            'current_url' => $url ?: $visitor->current_url,
+            'current_title' => $title ?: ($url ? $entry : $visitor->current_title),
             'path' => array_slice($path, -15),
             'time_on_site' => $visitor->time_on_site + max(0, min(600, $seconds)),
             'last_seen_at' => now(),
         ]);
+    }
+
+    /** IP, browser and device; location is looked up after the response so the widget isn't slowed down. */
+    private function trackDevice(Request $request, Visitor $visitor, array $in): void
+    {
+        $ip = VisitorInfo::ip($request);
+        $ua = mb_substr((string) $request->userAgent(), 0, 400);
+        $fill = ['user_agent' => $ua, ...VisitorInfo::device($ua)];
+        if ($ip !== $visitor->ip) {
+            $fill += ['ip' => $ip, 'geo_checked_at' => null];
+        }
+        $ref = mb_substr((string) ($in['referrer'] ?? ''), 0, 500);
+        if (! $visitor->referrer && $ref && parse_url($ref, PHP_URL_HOST) !== parse_url((string) ($in['page'] ?? ''), PHP_URL_HOST)) {
+            $fill['referrer'] = $ref;
+        }
+        $visitor->forceFill($fill)->save();
+
+        if (! app()->runningUnitTests()) {
+            app()->terminating(fn () => VisitorInfo::locate($visitor->fresh()));
+        }
     }
 
     private function settings(Brand $brand): array

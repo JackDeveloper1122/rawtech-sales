@@ -33,6 +33,14 @@ export interface ApiVisitor {
   lead: { need?: string; stage?: string; budget?: string };
   path: string[];
   viewing: string | null;
+  viewing_url?: string | null;
+  referrer?: string | null;
+  ip?: string | null;
+  location?: { city?: string; region?: string; country?: string; country_name?: string; lat?: number; lng?: number; timezone?: string } | null;
+  browser?: string | null;
+  os?: string | null;
+  device?: string | null;
+  online?: boolean;
   visits: number;
   time_on_site: number;
   last_seen_at: string | null;

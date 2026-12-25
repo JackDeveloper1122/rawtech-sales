@@ -16,7 +16,9 @@ class VisitorController extends Controller
         $search = trim((string) $request->query('q', ''));
 
         $visitors = Visitor::with('brand.region')
-            ->where('last_seen_at', '>=', now()->subMinutes(30))
+            // Online now (the widget checks in every 30s), or in a chat that's still open.
+            ->where(fn ($q) => $q->where('last_seen_at', '>=', now()->subSeconds(90))
+                ->orWhereHas('conversations', fn ($c) => $c->where('status', 'open')->where('updated_at', '>=', now()->subMinutes(30))))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('name', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")

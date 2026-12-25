@@ -329,8 +329,8 @@
     clearTimeout(state.timer);
     if (ms == null) {
       var hasChat = state.messages.length > 0;
-      if (!hasChat && !state.open) return; // nothing to watch yet
-      ms = document.hidden ? 20000 : state.open ? (state.typing ? 1500 : 2500) : 10000;
+      // No chat yet: just check in every 30s so the team sees the visitor online.
+      ms = document.hidden ? 30000 : state.open ? (state.typing ? 1500 : 2500) : (hasChat ? 10000 : 30000);
       if (state.failed) ms = Math.min(60000, ms * Math.pow(2, state.failed));
     }
     state.timer = setTimeout(poll, ms);

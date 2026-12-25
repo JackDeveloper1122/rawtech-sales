@@ -58,6 +58,25 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(['Home', 'Pricing'], \App\Models\Visitor::where('public_id', $res->json('visitor'))->first()->path);
     }
 
+    public function test_device_page_and_referrer_are_tracked(): void
+    {
+        $res = $this->withHeaders(['Origin' => 'https://inkwellwriters.com', 'User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', 'X-Forwarded-For' => '8.8.8.8'])
+            ->postJson('/w/'.self::KEY.'/session', ['page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing | Inkwell', 'referrer' => 'https://www.google.com/'])->assertOk();
+        $v = \App\Models\Visitor::where('public_id', $res->json('visitor'))->first();
+        $this->assertSame('8.8.8.8', $v->ip);
+        $this->assertSame('iOS', $v->os);
+        $this->assertSame('Mobile', $v->device);
+        $this->assertStringStartsWith('Safari', $v->browser);
+        $this->assertSame('Pricing | Inkwell', $v->current_title);
+        $this->assertSame('https://www.google.com/', $v->referrer);
+
+        $this->asRep('Megan');
+        $row = collect($this->getJson('/api/visitors')->assertOk()->json('browsing'))->firstWhere('id', $v->public_id);
+        $this->assertSame('Pricing | Inkwell', $row['viewing']);
+        $this->assertSame('8.8.8.8', $row['ip']);
+        $this->assertTrue($row['online']);
+    }
+
     public function test_other_sites_cannot_use_the_brand_chat(): void
     {
         $this->w('/session', ['page' => 'https://evil.example/'], 'https://evil.example')->assertForbidden();

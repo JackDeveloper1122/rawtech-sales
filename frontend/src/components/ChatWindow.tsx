@@ -1,3 +1,4 @@
+import { VisitorDetails } from './VisitorDetails';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { MessageAuthor } from '../api/types';
 import { duration, initials } from '../lib/format';
@@ -264,6 +265,7 @@ export default function ChatWindow() {
             <div><b>{visitor.visits}</b><span className="muted" style={{ fontSize: 12 }}>Visits</span></div>
             <div><b>{duration(visitor.time_on_site)}</b><span className="muted" style={{ fontSize: 12 }}>Time on site</span></div>
           </div>
+          <VisitorDetails visitor={visitor} />
           <div className="side-box">
             <b>Lead</b>
             <span className="muted">Need: {visitor.lead.need ?? '-'}</span>

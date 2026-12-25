@@ -7,6 +7,7 @@ import ChatDock from './components/ChatDock';
 import { AuthProvider, useAuth } from './state/auth';
 import { ChatsProvider } from './state/chats';
 import { LiveProvider } from './state/live';
+import { Notifier } from './components/Notifier';
 import Login from './pages/Login';
 import Home from './pages/Home';
 import Visitors from './pages/Visitors';
@@ -64,6 +65,7 @@ function Workspace() {
           </main>
           <ChatWindow />
           <ChatDock />
+          <Notifier />
         </div>
       </ChatsProvider>
     </LiveProvider>

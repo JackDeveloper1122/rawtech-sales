@@ -5,12 +5,13 @@ import { ApiError, api } from '../api/client';
 import type { AiState, Category, Region, SettingsData } from '../api/types';
 import { useApi } from '../api/useApi';
 import { RowActions } from '../components/RowActions';
+import { loadPrefs, savePrefs, type NotifyPrefs } from '../components/Notifier';
 import { categoryLabel, shiftLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
 import { PageHeader, Section, TableNote } from '../components/ui';
 
-type Tab = 'agents' | 'shortcuts' | 'zendesk' | 'handover' | 'pricing' | 'widget';
+type Tab = 'agents' | 'shortcuts' | 'zendesk' | 'handover' | 'pricing' | 'widget' | 'notifications';
 const tabs: { id: Tab; label: string }[] = [
   { id: 'agents', label: 'Agents & reps' },
   { id: 'shortcuts', label: 'Shortcuts' },
@@ -18,6 +19,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'pricing', label: 'Pricing rules' },
   { id: 'handover', label: 'Handover rules' },
   { id: 'widget', label: 'AI agent & budget' },
+  { id: 'notifications', label: 'Notifications' },
 ];
 
 const ruleLabels = [
@@ -70,6 +72,7 @@ export default function Settings() {
           )}
 
           {tab === 'widget' && <AiTab isAdmin={isAdmin} />}
+          {tab === 'notifications' && <NotificationsTab />}
         </div>
       </div>
     </>
@@ -410,6 +413,37 @@ function AiTab({ isAdmin }: { isAdmin: boolean }) {
             </form>
           )}
         </>
+      )}
+    </section>
+  );
+}
+
+function NotificationsTab() {
+  const [prefs, setPrefs] = useState<NotifyPrefs>(loadPrefs);
+  const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
+  const toggle = (k: keyof NotifyPrefs) => { const p = { ...prefs, [k]: !prefs[k] }; setPrefs(p); savePrefs(p); };
+  const items: [keyof NotifyPrefs, string, string][] = [
+    ['chat', 'Incoming chat', 'A visitor sends their first message.'],
+    ['visitor', 'New visitor', 'Someone lands on one of your brand sites.'],
+    ['sound', 'Play sounds', 'Soft tone for visitors, a ring for chats.'],
+    ['desktop', 'Desktop notifications', 'Pop-ups when the dashboard tab is in the background.'],
+  ];
+
+  return (
+    <section className="section" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <h2 style={{ margin: 0, fontSize: 14 }}>Notifications</h2>
+      <p className="muted" style={{ margin: 0 }}>Saved for this browser.</p>
+      {items.map(([k, label, hint]) => (
+        <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+          <input type="checkbox" checked={prefs[k]} onChange={() => toggle(k)} style={{ marginTop: 3 }} />
+          <span><b style={{ fontWeight: 600 }}>{label}</b><br /><span className="muted">{hint}</span></span>
+        </label>
+      ))}
+      {perm !== 'granted' && typeof Notification !== 'undefined' && (
+        <div>
+          <button type="button" className="btn" onClick={async () => setPerm(await Notification.requestPermission())}>Allow desktop notifications</button>
+          {perm === 'denied' && <span className="muted" style={{ marginLeft: 8 }}>Blocked in this browser. Allow it from the lock icon next to the address.</span>}
+        </div>
       )}
     </section>
   );
