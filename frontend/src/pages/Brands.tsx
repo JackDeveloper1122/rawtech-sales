@@ -159,6 +159,7 @@ const FACTS: { key: string; label: string; hint: string }[] = [
   { key: 'about', label: 'About the company', hint: 'Who you are, where you are. The agent only states facts written here.' },
   { key: 'services', label: 'Services', hint: 'Everything you offer, in plain words.' },
   { key: 'policies', label: 'Policies', hint: 'Guarantees, refunds, deposits, timelines. Leave out anything you don\'t actually offer.' },
+  { key: 'process', label: 'Your process', hint: 'The step-by-step process the agent explains, one step per line starting with "- ". Leave empty for the standard one.' },
   { key: 'addons', label: 'Add-on prices', hint: 'Extra services Emily can add to a custom package, one per line. e.g. "Illustrations: $25 per page", "Manuscript typing: $2 per page", "Audiobook: from $499".' },
   { key: 'promo', label: 'Current promotion', hint: 'Only a real promotion. Leave empty for none: the agent never invents discounts.' },
   { key: 'faqs', label: 'FAQs', hint: 'Common questions and answers.' },

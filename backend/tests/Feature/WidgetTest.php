@@ -49,6 +49,7 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(40, strlen($token));
         $this->assertSame('Senior Book Consultant', $res->json('title'));
         $this->assertSame('Chat Now', $res->json('header'));
+        $this->assertSame('Hi, this is Emily. Is your manuscript ready to get published?', $res->json('greeting'));
         $this->assertStringNotContainsStringIgnoringCase(' AI', json_encode($res->json()));
 
         $again = $this->w('/session', ['token' => $token, 'page' => 'https://inkwellwriters.com/pricing', 'title' => 'Pricing'])->assertOk();

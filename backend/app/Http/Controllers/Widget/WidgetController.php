@@ -270,8 +270,8 @@ class WidgetController extends Controller
         $persona = $this->resolver->persona($brand);
         $p = $brand->profile ?? [];
         $greeting = $p['greeting'] ?? ($brand->category->slug === 'ebook'
-            ? "Hi there, this is {$persona->name}. Are you looking for help with writing, publishing or marketing a book?"
-            : "Hi there, this is {$persona->name}. Are you planning a new website or a redesign?");
+            ? "Hi, this is {$persona->name}. Is your manuscript ready to get published?"
+            : "Hi, this is {$persona->name}. Are you looking for a new website or a redesign of your current one?");
 
         return [
             'brand' => $brand->name,
