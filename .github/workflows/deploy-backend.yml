@@ -146,7 +146,7 @@ jobs:
           echo "::notice::$(echo "$out" | grep -E 'DONE|Nothing|INFO' | tail -3 | tr '\n' ' ')"
           # Admin login comes from repo secrets, sent over stdin so it never lands in a file or the logs.
           [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || { echo "::error::Add repo secrets ADMIN_EMAIL and ADMIN_PASSWORD, then re-run."; exit 1; }
-          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=DemoSeeder --force >/dev/null && php artisan db:seed --class=LiveBrandsSeeder --force >/dev/null && echo seeded'
+          printf '%s\n%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | $SSH 'cd ~/'"$APP_DIR"' && IFS= read -r E && IFS= read -r P && ADMIN_EMAIL="$E" ADMIN_PASSWORD="$P" ADMIN_NAME=Mustafa php artisan db:seed --class=SetupSeeder --force >/dev/null && php artisan db:seed --class=LiveBrandsSeeder --force >/dev/null && php artisan db:seed --class=RemoveDemoRepsSeeder --force >/dev/null && echo seeded'
           $SSH "rm -rf ~/$APP_DIR.old"
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://rt-sales-api.websitedemolink.xyz/up)

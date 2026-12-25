@@ -405,3 +405,4 @@ body {
 .search-group select { border: 0; border-right: 1px solid #E9EBED; height: 100%; padding: 0 6px 0 10px; background: #fff; font-size: 13px; color: #68737D; cursor: pointer; outline: none; }
 .search-group input { border: 0; height: 100%; padding: 0 12px; width: 150px; outline: none; font-size: 14px; }
 .table thead th { text-transform: none; letter-spacing: normal; font-size: 14px; font-weight: 600; color: #2F3941; }
+.logo-mark { object-fit: contain; }
