@@ -72,7 +72,8 @@ class SalesAgent
         // Show "typing…" only while the next message is actually being typed, with a pause between messages.
         $next = $c->messages()->whereIn('author', ['agent', 'human'])->where('sent_at', '>', now())->reorder('sent_at')->first();
 
-        return $next && now()->gte($next->sent_at->copy()->subMilliseconds((int) (Timing::typingEstimate($next->body) * 1000)));
+        // (+1s because stored times are whole seconds)
+        return $next && now()->addSecond()->gte($next->sent_at->copy()->subMilliseconds((int) (Timing::typingEstimate($next->body) * 1000)));
     }
 
     public function reply(Conversation $c): void
