@@ -68,7 +68,7 @@ class VisitorInfo
             return;
         }
         $geo = Cache::get('geo:'.$v->ip);
-        if ($geo === null) {
+        if (! $geo) { // nothing cached (or an empty result from an older version)
             if (! Cache::add('geo-try:'.$v->ip, 1, now()->addMinutes(10))) {
                 return; // tried recently
             }
