@@ -315,6 +315,35 @@ class WidgetTest extends ApiTestCase
         $this->assertStringContainsString('email and contact number', $last(), 'asked when price comes up');
     }
 
+    public function test_agent_never_claims_to_have_sent_a_payment_link(): void
+    {
+        $this->fakeClaude(['messages' => ['Here is the secure payment link for your $359 package.'], 'handoff' => null]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'yes send me the payment link']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $bodies = $chat->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringNotContainsString('Here is the secure payment link', $bodies);
+        $this->assertStringContainsString('getting your secure payment link ready', $bodies);
+        $this->assertSame('ready_to_pay', $chat->needs_rep);
+    }
+
+    public function test_a_new_message_replaces_unsent_bubbles_with_one_reply(): void
+    {
+        $this->fakeClaude(['messages' => ['first reply', 'second bubble'], 'handoff' => null]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hello']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]); // reply generated, still "being typed"
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+
+        $this->w('/messages', ['token' => $token, 'text' => 'oh and one more thing']);
+        $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+    }
+
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
