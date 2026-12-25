@@ -107,7 +107,6 @@
   var ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
   var ICON_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
   var ICON_POP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>';
-  var ICON_BELL = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 5a2 2 0 0 0-2 2v.3A7 7 0 0 0 5 14v2h14v-2a7 7 0 0 0-5-6.7V7a2 2 0 0 0-2-2zM3 18h18v2H3z"/></svg>';
   var ICON_EXIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg>';
   var ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
   var ICON_MIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>';
@@ -129,8 +128,8 @@
 
     el.teaser = h('div', 'teaser hidden');
     el.teaser.setAttribute('role', 'button');
-    var tav = h('div', 'av', ICON_BELL);
-    var tw = h('div'); var tb = h('b'); tb.textContent = c.agent; var tt = h('span'); tt.textContent = c.teaser;
+    var tav = h('div', 'av'); tav.textContent = (c.agent || '?').charAt(0); tav.style.background = c.color;
+    var tw = h('div'); var tb = h('b'); tb.textContent = c.agent; var tt = h('span'); tt.textContent = noEmoji(c.teaser);
     tw.appendChild(tb); tw.appendChild(tt);
     var tx = h('button', 'x', '&times;'); tx.setAttribute('aria-label', 'Dismiss');
     tx.onclick = function (e) { e.stopPropagation(); hideTeaser(true); };
@@ -151,7 +150,7 @@
     head.appendChild(ht); head.appendChild(hb);
 
     var bar = h('div', 'agentbar');
-    el.av = h('div', 'av', ICON_BELL);
+    el.av = h('div', 'av');
     var who = h('div', 'who'); el.barTitle = h('b'); el.barSub = h('span');
     who.appendChild(el.barTitle); who.appendChild(el.barSub);
     bar.appendChild(el.av); bar.appendChild(who);
@@ -186,14 +185,13 @@
     document.body.appendChild(host);
   }
 
-  /** Before the chat starts the bar shows the team title; once the agent has replied it shows their name. */
+  /** The bar always shows the consultant's name and title, with their initial (no icons). */
   function renderBar() {
     var c = state.cfg;
-    var replied = state.messages.some(function (m) { return m.from === 'agent'; });
-    el.barTitle.textContent = replied ? c.agent : c.bar_title;
-    el.barSub.textContent = replied ? c.title : c.bar_subtitle;
-    if (replied) { el.av.textContent = (c.agent || '?').charAt(0); el.av.style.background = c.color; }
-    else { el.av.innerHTML = ICON_BELL; el.av.style.background = ''; }
+    el.barTitle.textContent = c.agent;
+    el.barSub.textContent = c.title;
+    el.av.textContent = (c.agent || '?').charAt(0);
+    el.av.style.background = c.color;
   }
 
   function endChat() {
@@ -214,6 +212,10 @@
     if (last < text.length) node.appendChild(document.createTextNode(text.slice(last)));
   }
 
+  function noEmoji(t) {
+    try { return String(t).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').replace(/ {2,}/g, ' ').trim(); } catch (e) { return t; }
+  }
+
   function time(iso) {
     try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; }
   }
@@ -230,7 +232,7 @@
       if (m.from === 'agent' && (!prev || prev.from !== 'agent')) {
         var nm = h('div', 'nm'); nm.textContent = m.name || state.cfg.agent; row.appendChild(nm);
       }
-      var b = h('div', 'b'); linkify(b, m.text); row.appendChild(b);
+      var b = h('div', 'b'); linkify(b, noEmoji(m.text)); row.appendChild(b);
       var next = msgs[i + 1];
       if (!next || next.from !== m.from) {
         var meta = h('div', 'meta'); meta.textContent = m.pending ? 'Sending...' : time(m.at);

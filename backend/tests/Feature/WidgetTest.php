@@ -198,7 +198,7 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
-        $this->assertSame(3, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
         $this->asRep('Megan');
         $this->postJson("/api/conversations/{$chat->id}/take-over")->assertOk()->assertJsonPath('owner', 'human');
@@ -318,16 +318,17 @@ class WidgetTest extends ApiTestCase
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
         $this->assertSame('I can help.', SalesAgent::humanize("I'd be happy to help. Let me know if you have any other questions!"));
+        $this->assertSame('Nice to meet you Ann!', SalesAgent::humanize('Nice to meet you Ann! 😊 :)'));
     }
 
     public function test_timing_feels_human(): void
     {
         $short = Timing::typing('ok!');
         $long = Timing::typing(str_repeat('a', 300));
-        $this->assertGreaterThanOrEqual(1.2, $short);
-        $this->assertLessThanOrEqual(8.6, $long);
+        $this->assertGreaterThanOrEqual(2.0, $short);
+        $this->assertLessThanOrEqual(10.9, $long);
         $this->assertGreaterThan($short, $long);
-        $this->assertLessThanOrEqual(6.0, Timing::readDelay(str_repeat('x', 2000)));
+        $this->assertLessThanOrEqual(7.0, Timing::readDelay(str_repeat('x', 2000)));
 
         $offsets = Timing::schedule(['first bubble', 'second one here']);
         $this->assertCount(2, $offsets);

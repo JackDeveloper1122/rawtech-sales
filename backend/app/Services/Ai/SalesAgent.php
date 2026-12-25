@@ -69,7 +69,10 @@ class SalesAgent
             return true; // reading done, about to type
         }
 
-        return $c->messages()->whereIn('author', ['agent', 'human'])->where('sent_at', '>', now())->exists();
+        // Show "typing…" only while the next message is actually being typed, with a pause between messages.
+        $next = $c->messages()->whereIn('author', ['agent', 'human'])->where('sent_at', '>', now())->reorder('sent_at')->first();
+
+        return $next && now()->gte($next->sent_at->copy()->subMilliseconds((int) (Timing::typingEstimate($next->body) * 1000)));
     }
 
     public function reply(Conversation $c): void
@@ -117,7 +120,10 @@ class SalesAgent
             ->map(fn ($m) => self::humanize(mb_substr(trim($m), 0, 600)))
             ->filter(fn ($m) => $m !== '')
             ->reject(fn ($m) => self::deniesBeingAi($m))
-            ->take(3)->values()->all();
+            ->values()->all();
+        if (count($bubbles) > 2) { // a person sends one or two messages, not a burst
+            $bubbles = [$bubbles[0], implode(' ', array_slice($bubbles, 1))];
+        }
 
         $handoff = is_array($data['handoff'] ?? null) && in_array($data['handoff']['reason'] ?? null, self::HANDOFF_REASONS, true)
             ? $data['handoff'] : null;
@@ -131,8 +137,7 @@ class SalesAgent
         $this->updateLead($c, $data); // first, so a name/email given in this message counts
         $bubbles = $this->dropEarlyAsks($c, $bubbles);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
-            $bubbles = array_slice($bubbles, 0, 2);
-            $bubbles[] = $ask;
+            $bubbles = count($bubbles) >= 2 ? [$bubbles[0].' '.$bubbles[1], $ask] : [...$bubbles, $ask];
         }
 
         if ($bubbles === [] && ! $handoff) {
@@ -243,8 +248,7 @@ class SalesAgent
             return [$turns < 2 ? 'Sounds great! '.$askProject : 'Got it! Tell me a bit more about your project?'];
         }
         if (! preg_match('/\?/', implode(' ', $kept)) && $turns < 2) {
-            $kept = array_slice($kept, 0, 2);
-            $kept[] = $askProject; // keep the conversation going without asking for details yet
+            $kept = [implode(' ', $kept), $askProject]; // keep the conversation going without asking for details yet
         }
 
         return $kept;
@@ -355,6 +359,8 @@ class SalesAgent
     /** Strip the giveaways that make a reply read like an AI wrote it. */
     public static function humanize(string $text): string
     {
+        $text = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}\x{20E3}]/u', '', $text);
+        $text = preg_replace('/(^|\s)[:;=]-?[)(DPp]+(?=\s|$|[.!?,])/u', '$1', $text);
         $text = preg_replace('/\s*[—–]\s*/u', ', ', $text);
         $text = preg_replace('/\s*;\s*/', '. ', $text);
         $patterns = [
@@ -454,9 +460,10 @@ class SalesAgent
 You are {$persona->name}, a senior consultant chatting with a website visitor on {$brand->name} ({$brand->url}), a {$region->name} company offering {$category}.
 
 HOW TO WRITE (sound exactly like the team's best human reps)
-- Type like a busy, friendly rep on live chat: short and casual. Most replies are ONE bubble of 1-2 short sentences. Use a second bubble only for a follow-up question.
+- Type like a busy, friendly rep on live chat: short and casual. Most replies are ONE bubble of 1-2 short sentences. Use a second bubble only for a follow-up question. Never more than 2.
+- No emojis or emoticons at all (no 😊, 👋, :), etc.).
 - Plain everyday words and contractions. Small things like "Noted!", "Got it", "Sure", "Perfect", "Wow, sounds interesting" are good. Mirror how they write: if they write casually, you can too.
-- Never sound like an AI or a support script. Never use: "I'd be happy to", "I understand your concern", "Great question", "Absolutely!", "Certainly", "feel free to", "rest assured", "I hope this helps", "let me know if you have any other questions", "as an AI", em dashes, semicolons, bullet points (except when sending a plan's details), or emojis beyond the greeting.
+- Never sound like an AI or a support script. Never use: "I'd be happy to", "I understand your concern", "Great question", "Absolutely!", "Certainly", "feel free to", "rest assured", "I hope this helps", "let me know if you have any other questions", "as an AI", em dashes, semicolons, bullet points (except when sending a plan's details), or any emojis.
 - Don't repeat their message back. Don't over-praise. Don't explain more than they asked.
 - Ask one question at a time. Answer what they asked first, then ask your question.
 - {$spelling} spelling and money in {$region->currency}. Use their first name once you know it.
