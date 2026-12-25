@@ -343,3 +343,64 @@ button { cursor: pointer; }
 .pb-entry p { margin: 0; }
 .pb-examples { margin: 0; padding-left: 18px; color: var(--text-muted); font-style: italic; }
 .pb-step code { font-family: 'JetBrains Mono Variable', monospace; font-size: 12px; }
+
+/* ── Zendesk Chat look (the layout reps are used to) ───────────────── */
+:root {
+  --nav-bg: #03363D;
+  --nav-bg-dark: #012B30;
+  --nav-sub: #03363D;
+  --nav-active: #5C8186;
+  --nav-text: #FFFFFF;
+  --nav-muted: #FFFFFF;
+  --text: #2F3941;
+  --text-muted: #68737D;
+  --text-faint: #87929D;
+  --line: #E9EBED;
+  --line-strong: #D8DCDE;
+  --field-line: #D8DCDE;
+  --link: #1F73B7;
+  --link-hover: #144A75;
+  --brand: #1F73B7;
+  --brand-soft: #EDF7FF;
+  --focus: 0 0 0 3px rgba(31, 115, 183, 0.3);
+  --radius: 4px;
+}
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.43;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+}
+.sidebar { width: 199px; flex-basis: 199px; }
+.sidebar__logo { height: 50px; }
+.sidebar__status { padding: 10px 19px 12px; }
+.status-select { height: 30px; border-radius: 15px; border: 0; background: var(--nav-bg-dark); font-weight: 400; font-size: 14px; padding: 0 14px; }
+.nav-link { height: 50px; padding: 0 20px; gap: 16px; color: #fff; font-size: 14px; font-weight: 400; }
+.nav-link svg { width: 18px; height: 18px; flex-basis: 18px; opacity: .95; }
+.nav-link:hover { background: #0B4A52; }
+.nav-link.active { background: var(--nav-active); font-weight: 400; }
+.nav-link.active::before { display: none; }
+.team-head { height: 50px; padding: 0 20px; gap: 16px; font-size: 14px; font-weight: 400; background: #17494D; }
+.team-list { background: #03363D; padding: 10px 0 14px; }
+.team-all { height: 40px; padding: 0 20px 0 58px; font-weight: 400; }
+.count-pill { background: #5C8186; color: #fff; padding: 1px 10px; font-size: 12px; border-radius: 10px; }
+.team-member { height: 30px; padding-left: 62px; font-size: 13px; color: #fff; }
+.requests-pill { height: 40px; border-radius: 20px; border: 0; background: var(--nav-bg-dark); font-weight: 400; color: #fff; font-size: 14px; }
+.page-header { height: 51px; flex-basis: 51px; padding: 0 30px; }
+.page-header h1 { font-size: 15px; font-weight: 600; letter-spacing: normal; }
+.avatar-btn { width: 30px; height: 30px; background: #fff; color: #68737D; box-shadow: inset 0 0 0 1px #C2C8CC; }
+.toolbar { min-height: 50px; padding: 10px 30px; gap: 10px; }
+.search { height: 30px; border-radius: 15px; border: 1px solid #C2C8CC; padding: 0 12px; font-size: 14px; width: 180px; }
+.btn { border-radius: 4px; }
+.table th, .table td { font-size: 14px; }
+.table thead th { font-weight: 600; color: #2F3941; height: 50px; border-bottom: 1px solid #D8DCDE; }
+.table tbody th, .table tbody td { height: 41px; border-bottom: 1px solid #E9EBED; font-weight: 400; }
+.table tbody th .btn--link { color: #2F3941; font-weight: 400; }
+.table tbody th .btn--link:hover { color: #1F73B7; }
+.count-chip { display: inline-block; min-width: 20px; height: 18px; line-height: 18px; padding: 0 5px; margin-right: 10px; border-radius: 3px; background: #E9EBED; color: #68737D; font-size: 11px; text-align: center; }
+.pager__box { border: 1px solid #D8DCDE; border-radius: 4px; height: 30px; }
+.pager__box span { font-size: 13px; font-weight: 600; }
+.search-group { display: flex; align-items: center; border: 1px solid #C2C8CC; border-radius: 15px; height: 30px; overflow: hidden; background: #fff; }
+.search-group select { border: 0; border-right: 1px solid #E9EBED; height: 100%; padding: 0 6px 0 10px; background: #fff; font-size: 13px; color: #68737D; cursor: pointer; outline: none; }
+.search-group input { border: 0; height: 100%; padding: 0 12px; width: 150px; outline: none; font-size: 14px; }
