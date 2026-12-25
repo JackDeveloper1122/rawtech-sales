@@ -96,7 +96,7 @@ class SalesAgent
             $res = $this->model->complete($tier, $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)],
             ], 700, $c->id);
-            $data = Claude::parseJson($res['text']);
+            $data = self::readReply($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
             // One quiet retry before calling a rep: the visitor just sees "typing…" a little longer.
@@ -114,6 +114,46 @@ class SalesAgent
         }
 
         $this->apply($c, $data);
+    }
+
+    /**
+     * Read the model's answer. Free models sometimes return broken JSON (cut off, unescaped quotes)
+     * or plain text: rescue the messages instead of failing the reply.
+     */
+    public static function readReply(string $text): array
+    {
+        try {
+            return Claude::parseJson($text);
+        } catch (Throwable) {
+            // fall through to rescue
+        }
+        $t = trim(preg_replace('/^```(?:json)?\s*|\s*```$/', '', trim($text)));
+
+        // Broken JSON: pull the strings out of the "messages" list, and any fields we can read.
+        if (preg_match('/"messages"\s*:\s*\[(.*?)(\]|$)/s', $t, $m)) {
+            preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"/s', $m[1], $strings);
+            $messages = array_values(array_filter(array_map(fn ($x) => trim(stripcslashes($x)), $strings[1])));
+            if ($messages) {
+                $data = ['messages' => $messages];
+                foreach (['name', 'email', 'phone'] as $f) {
+                    if (preg_match('/"'.$f.'"\s*:\s*"([^"]+)"/', $t, $x)) {
+                        $data['contact'][$f] = $x[1];
+                    }
+                }
+                if (preg_match('/"score"\s*:\s*(\d+)/', $t, $x)) {
+                    $data['score'] = (int) $x[1];
+                }
+
+                return $data;
+            }
+        }
+
+        // Plain text answer: use it as the reply.
+        if ($t !== '' && ! str_starts_with($t, '{') && mb_strlen($t) < 800) {
+            return ['messages' => preg_split('/\n{2,}/', $t) ?: [$t]];
+        }
+
+        throw new \RuntimeException('The AI reply could not be read.');
     }
 
     /** Turn the model's JSON into scheduled messages, lead updates and a hand-off. */
@@ -451,9 +491,11 @@ class SalesAgent
         }
 
         $v = $c->visitor;
-        $text = $v->email
-            ? 'thanks! give me a moment, I\'m getting one of my colleagues to help you with this'
-            : 'thanks for reaching out! give me a moment, I\'m getting one of my colleagues. what\'s the best email for you, just in case we get disconnected?';
+        $text = $why === 'error'
+            ? 'Sorry, give me just a moment please.'
+            : ($v->email
+                ? 'Thanks! Give me a moment, I\'m getting one of my colleagues to help you with this.'
+                : 'Thanks for reaching out! Give me a moment, I\'m getting one of my colleagues. What\'s the best email for you, just in case we get disconnected?');
         $c->messages()->create(['author' => 'agent', 'body' => $text, 'sent_at' => now()->addMilliseconds((int) (Timing::typing($text) * 1000))]);
     }
 

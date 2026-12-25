@@ -360,6 +360,12 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
     }
 
+    public function test_broken_ai_replies_are_rescued(): void
+    {
+        $this->assertSame(['Hi Dan!', 'What genre?'], SalesAgent::readReply('{"messages": ["Hi Dan!", "What genre?"], "lead": {"ne')['messages']);
+        $this->assertSame(['Nice to meet you.'], SalesAgent::readReply('Nice to meet you.')['messages']);
+    }
+
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
