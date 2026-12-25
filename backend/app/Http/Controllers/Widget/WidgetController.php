@@ -113,6 +113,9 @@ class WidgetController extends Controller
         if ($visitor->last_seen_at?->lt(now()->subSeconds(20))) {
             $visitor->update(['last_seen_at' => now()]);
         }
+        if (! $visitor->geo_checked_at && $visitor->ip && ! app()->runningUnitTests()) {
+            VisitorInfo::locate($visitor); // check-ins finish the location lookup if the first try missed
+        }
 
         $chat = $this->openChat($visitor);
         if (! $chat) {

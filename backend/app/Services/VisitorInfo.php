@@ -6,6 +6,7 @@ use App\Models\Visitor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /** Where a visitor is (IP → city/country/map point) and what they browse with (browser, OS, device). */
@@ -60,34 +61,62 @@ class VisitorInfo
         return ['browser' => $browser, 'os' => $os, 'device' => $device];
     }
 
-    /** Look up city, country and map point for the visitor's IP (cached per IP for a week). */
+    /** Look up city, country and map point for the visitor's IP. Successes are cached a week; failures retry after 10 minutes. */
     public static function locate(Visitor $v): void
     {
         if (! $v->ip || $v->geo_checked_at) {
             return;
         }
-        $geo = Cache::remember('geo:'.$v->ip, now()->addWeek(), function () use ($v) {
-            try {
-                $r = Http::timeout(4)->acceptJson()->get('https://ipwho.is/'.urlencode($v->ip), ['fields' => 'success,country,country_code,region,city,latitude,longitude,timezone']);
-                $d = $r->json();
-                if ($r->successful() && ($d['success'] ?? false)) {
-                    return [
-                        'country' => $d['country_code'] ?? null,
-                        'country_name' => $d['country'] ?? null,
-                        'region_name' => $d['region'] ?? null,
-                        'city' => $d['city'] ?? null,
-                        'lat' => $d['latitude'] ?? null,
-                        'lng' => $d['longitude'] ?? null,
-                        'timezone' => $d['timezone']['id'] ?? null,
-                    ];
-                }
-            } catch (Throwable) {
-                // no location this time
+        $geo = Cache::get('geo:'.$v->ip);
+        if ($geo === null) {
+            if (! Cache::add('geo-try:'.$v->ip, 1, now()->addMinutes(10))) {
+                return; // tried recently
             }
-
-            return [];
-        });
+            $geo = self::lookup($v->ip);
+            if (! $geo) {
+                return;
+            }
+            Cache::put('geo:'.$v->ip, $geo, now()->addWeek());
+        }
 
         $v->forceFill(array_filter($geo, fn ($x) => $x !== null) + ['geo_checked_at' => now()])->save();
+    }
+
+    /** Two free services, tried in order. */
+    private static function lookup(string $ip): ?array
+    {
+        $providers = [
+            function () use ($ip) {
+                $d = Http::timeout(4)->acceptJson()->get('https://ipwho.is/'.urlencode($ip))->json();
+
+                return ($d['success'] ?? false) ? [
+                    'country' => $d['country_code'] ?? null, 'country_name' => $d['country'] ?? null,
+                    'region_name' => $d['region'] ?? null, 'city' => $d['city'] ?? null,
+                    'lat' => $d['latitude'] ?? null, 'lng' => $d['longitude'] ?? null,
+                    'timezone' => $d['timezone']['id'] ?? null,
+                ] : null;
+            },
+            function () use ($ip) {
+                $d = Http::timeout(4)->acceptJson()->withHeaders(['User-Agent' => 'rawtech-sales/1.0'])->get('https://ipapi.co/'.urlencode($ip).'/json/')->json();
+
+                return (! empty($d['country_code']) && empty($d['error'])) ? [
+                    'country' => $d['country_code'], 'country_name' => $d['country_name'] ?? null,
+                    'region_name' => $d['region'] ?? null, 'city' => $d['city'] ?? null,
+                    'lat' => $d['latitude'] ?? null, 'lng' => $d['longitude'] ?? null,
+                    'timezone' => $d['timezone'] ?? null,
+                ] : null;
+            },
+        ];
+        foreach ($providers as $p) {
+            try {
+                if ($r = $p()) {
+                    return $r;
+                }
+            } catch (Throwable $e) {
+                Log::info('IP location lookup failed', ['error' => $e->getMessage()]);
+            }
+        }
+
+        return null;
     }
 }
