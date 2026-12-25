@@ -198,7 +198,7 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
-        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count()); // one, two+three merged
 
         $this->asRep('Megan');
         $this->postJson("/api/conversations/{$chat->id}/take-over")->assertOk()->assertJsonPath('owner', 'human');
