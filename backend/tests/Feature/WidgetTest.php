@@ -94,9 +94,9 @@ class WidgetTest extends ApiTestCase
 
         // After the reading delay the agent answers, but the bubbles appear only after "typing".
         $this->travel(10)->seconds();
-        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
-            ->assertJsonPath('typing', true)
-            ->assertJsonPath('messages', []);
+        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk();
+        $this->assertTrue($poll->json('typing'), json_encode([$poll->json(), now()->format('H:i:s.u'), $chat->messages()->get(['author', 'body', 'sent_at'])->toArray(), \App\Models\AppSetting::get('ai_last_error')]));
+        $poll->assertJsonPath('messages', []);
         Http::assertSentCount(1);
         $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
