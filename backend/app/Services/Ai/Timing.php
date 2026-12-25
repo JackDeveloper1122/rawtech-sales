@@ -22,7 +22,7 @@ class Timing
     {
         $chars = mb_strlen($text);
 
-        return round(max(2.0, self::typingEstimate($text) + self::jitter(-0.4, 0.8)), 2);
+        return round(self::typingEstimate($text) + self::jitter(0.0, 0.8), 2); // never shorter than the estimate, so "typing…" shows from the start
     }
 
     /** Typing time without randomness (~8 characters a second, like a quick rep), used to show "typing…" at the right moment. */
