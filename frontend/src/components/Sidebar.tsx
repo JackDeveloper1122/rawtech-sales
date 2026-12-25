@@ -46,7 +46,7 @@ export default function Sidebar() {
       </button>
       {teamOpen && (
         <div className="team-list">
-          <div className="team-all">Online<span className="count-pill">{online.length}</span></div>
+          <div className="team-all">View all<span className="count-pill">{online.length}</span></div>
           {online.map((m) => (
             <div key={m.id} className="team-member">
               <span className={`dot ${m.kind === 'agent' ? 'dot--ai' : 'dot--online'}`} />
