@@ -143,6 +143,8 @@ class Present
         return [
             'id' => $u->id,
             'name' => $u->displayName(),
+            'real_name' => $u->name,
+            'pseudo_name' => $u->pseudo_name,
             'email' => $u->email,
             'role' => $u->role,
             'category' => $u->category?->slug,

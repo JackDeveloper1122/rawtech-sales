@@ -5,6 +5,8 @@ export type MessageAuthor = 'visitor' | 'agent' | 'human' | 'note';
 export interface Rep {
   id: number;
   name: string;
+  real_name?: string;
+  pseudo_name?: string | null;
   email: string;
   role: 'admin' | 'rep';
   category: Category | null;

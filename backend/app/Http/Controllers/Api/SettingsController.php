@@ -82,6 +82,61 @@ class SettingsController extends Controller
         return response()->json(Present::rep($rep), 201);
     }
 
+    /** Edit a rep. Leave the password empty to keep it. Setting status to "disabled" suspends them. */
+    public function updateRep(Request $request, User $user): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'pseudo_name' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'email' => ['sometimes', 'required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => ['nullable', 'string', 'min:8'],
+            'role' => ['sometimes', 'in:admin,rep'],
+            'category' => ['sometimes', 'nullable', Rule::exists('categories', 'slug')],
+            'region' => ['sometimes', 'nullable', Rule::exists('regions', 'code')],
+            'shift_start' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'shift_end' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'status' => ['sometimes', 'in:active,disabled'],
+        ]);
+
+        $self = $user->is($request->user());
+        abort_if($self && (($data['status'] ?? 'active') === 'disabled' || ($data['role'] ?? 'admin') !== 'admin'), 422, "You can't suspend yourself or remove your own admin role.");
+        abort_if($user->role === 'admin' && (($data['status'] ?? 'active') === 'disabled' || ($data['role'] ?? 'admin') === 'rep')
+            && User::where('role', 'admin')->where('status', 'active')->count() <= 1, 422, 'Keep at least one active admin.');
+
+        $fill = collect($data)->except(['category', 'region', 'password'])->all();
+        if (array_key_exists('category', $data)) {
+            $fill['category_id'] = $data['category'] ? Category::where('slug', $data['category'])->value('id') : null;
+        }
+        if (array_key_exists('region', $data)) {
+            $fill['region_id'] = $data['region'] ? Region::where('code', $data['region'])->value('id') : null;
+        }
+        if (! empty($data['password'])) {
+            $fill['password'] = $data['password'];
+        }
+        $user->update($fill);
+
+        if (($data['status'] ?? null) === 'disabled') {
+            $user->tokens()->delete(); // signs them out everywhere
+            $user->update(['presence' => 'offline']);
+        }
+
+        return response()->json(Present::rep($user->fresh()));
+    }
+
+    /** Delete a rep. Their past chats stay in History. */
+    public function destroyRep(Request $request, User $user): JsonResponse
+    {
+        $this->admin($request);
+        abort_if($user->is($request->user()), 422, "You can't delete yourself.");
+        abort_if($user->role === 'admin' && User::where('role', 'admin')->count() <= 1, 422, 'Keep at least one admin.');
+
+        $user->tokens()->delete();
+        $user->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
     public function saveShortcut(Request $request): JsonResponse
     {
         $data = $request->validate([

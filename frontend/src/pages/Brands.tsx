@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '../api/client';
 import { useApi } from '../api/useApi';
 import type { ApiBrand, Category, Region } from '../api/types';
-import { categoryLabel, since } from '../lib/format';
+import { categoryLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
 import { ErrorBar, PageHeader, Section, TableNote } from '../components/ui';
+import { RowActions } from '../components/RowActions';
 
 const statusLabel: Record<ApiBrand['status'], string> = { draft: 'Draft', live: 'Live', prices_changed: 'Prices changed', paused: 'Paused' };
 const symbol: Record<Region, string> = { US: '$', UK: '£', AU: 'A$' };
@@ -18,7 +19,14 @@ export default function Brands() {
   const list = useApi<ApiBrand[]>('/brands');
   const [selected, setSelected] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
   const isAdmin = user?.role === 'admin';
+  const rowCall = async (id: number, call: () => Promise<unknown>) => {
+    setRowBusy(id);
+    setRowError(null);
+    try { await call(); await list.reload(); } catch (err) { setRowError((err as ApiError).message); } finally { setRowBusy(null); }
+  };
 
   return (
     <>
@@ -44,16 +52,17 @@ export default function Brands() {
         <div className="table-wrap">
           <table className="table" style={{ minWidth: 900 }}>
             <thead><tr>
-              <th scope="col" style={{ width: '22%' }}>Brand</th>
-              <th scope="col" style={{ width: '12%' }}>Category</th>
-              <th scope="col" style={{ width: '9%' }}>Region</th>
-              <th scope="col" style={{ width: '14%' }}>Agent</th>
-              <th scope="col" style={{ width: '9%' }}>Plans</th>
-              <th scope="col" style={{ width: '12%' }}>Chats today</th>
-              <th scope="col" style={{ width: '12%' }}>Last synced</th>
-              <th scope="col" style={{ width: '10%' }}>Status</th>
+              <th scope="col" style={{ width: '20%' }}>Brand</th>
+              <th scope="col" style={{ width: '10%' }}>Category</th>
+              <th scope="col" style={{ width: '7%' }}>Region</th>
+              <th scope="col" style={{ width: '10%' }}>Agent</th>
+              <th scope="col" style={{ width: '7%' }}>Plans</th>
+              <th scope="col" style={{ width: '9%' }}>Chats today</th>
+              <th scope="col" style={{ width: '9%' }}>Status</th>
+              <th scope="col" style={{ width: '28%' }}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
+              {rowError && <TableNote cols={8}><span className="tone-lost" role="alert">{rowError}</span></TableNote>}
               {list.loading && !list.data && <TableNote cols={8}>Loading…</TableNote>}
               {list.data?.length === 0 && <TableNote cols={8}>No brands yet.</TableNote>}
               {list.data?.map((b) => (
@@ -64,8 +73,20 @@ export default function Brands() {
                   <td>{b.agent ?? '-'}</td>
                   <td>{b.plans_count}</td>
                   <td>{b.chats_today}</td>
-                  <td>{b.synced_at ? `${since(b.synced_at)}` : 'Never'}</td>
-                  <td className={b.status === 'prices_changed' ? 'tone-warn' : b.status === 'live' ? 'tone-won' : ''}>{statusLabel[b.status]}</td>
+                  <td className={b.status === 'prices_changed' || b.status === 'paused' ? 'tone-warn' : b.status === 'live' ? 'tone-won' : ''}>{b.status === 'paused' ? 'Suspended' : statusLabel[b.status]}</td>
+                  <td>
+                    {isAdmin && (
+                      <RowActions
+                        busy={rowBusy === b.id}
+                        suspended={b.status === 'paused'}
+                        resumeLabel="Resume"
+                        onEdit={() => { setSelected(b.id); setAdding(false); }}
+                        onToggle={() => rowCall(b.id, () => api(`/brands/${b.id}/status`, { method: 'PUT', body: { status: b.status === 'paused' ? 'live' : 'paused' } }))}
+                        onDelete={() => rowCall(b.id, async () => { await api(`/brands/${b.id}`, { method: 'DELETE' }); if (selected === b.id) setSelected(null); })}
+                        deleteWarning={`Delete ${b.name} with all its plans and chats?`}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

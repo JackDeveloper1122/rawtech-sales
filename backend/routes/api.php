@@ -37,11 +37,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/brands', [BrandController::class, 'store']);
     Route::get('/brands/{brand}', [BrandController::class, 'show']);
     Route::put('/brands/{brand}', [BrandController::class, 'update']);
+    Route::put('/brands/{brand}/status', [BrandController::class, 'status']);
+    Route::delete('/brands/{brand}', [BrandController::class, 'destroy']);
     Route::post('/brands/{brand}/quote', [BrandController::class, 'quote']);
 
     Route::get('/settings', [SettingsController::class, 'index']);
     Route::put('/settings/pricing-rules/{rule}', [SettingsController::class, 'updatePricingRule']);
     Route::post('/settings/reps', [SettingsController::class, 'storeRep']);
+    Route::put('/settings/reps/{user}', [SettingsController::class, 'updateRep']);
+    Route::delete('/settings/reps/{user}', [SettingsController::class, 'destroyRep']);
     Route::post('/settings/shortcuts', [SettingsController::class, 'saveShortcut']);
     Route::get('/settings/ai', [SettingsController::class, 'ai']);
     Route::put('/settings/ai', [SettingsController::class, 'updateAi']);

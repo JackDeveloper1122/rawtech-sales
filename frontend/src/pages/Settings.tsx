@@ -4,6 +4,7 @@ import ZendeskTab from './ZendeskTab';
 import { ApiError, api } from '../api/client';
 import type { AiState, Category, Region, SettingsData } from '../api/types';
 import { useApi } from '../api/useApi';
+import { RowActions } from '../components/RowActions';
 import { categoryLabel, shiftLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
@@ -77,7 +78,11 @@ export default function Settings() {
 
 function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAdmin: boolean; reload: () => Promise<void> }) {
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: '', pseudo_name: '', email: '', password: '', category: 'ebook' as Category, region: 'UK' as Region, shift_start: '13:00', shift_end: '22:00' });
+  const [editId, setEditId] = useState<number | null>(null);
+  const blank = { name: '', pseudo_name: '', email: '', password: '', category: 'ebook' as Category, region: 'US' as Region, shift_start: '18:00', shift_end: '03:00', role: 'rep' as 'rep' | 'admin' };
+  const [form, setForm] = useState(blank);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -87,15 +92,37 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
     setBusy(true);
     setError(null);
     try {
-      await api('/settings/reps', { body: form });
+      if (editId) {
+        await api(`/settings/reps/${editId}`, { method: 'PUT', body: { ...form, password: form.password || null } });
+      } else {
+        await api('/settings/reps', { body: form });
+      }
       setAdding(false);
-      setForm((f) => ({ ...f, name: '', pseudo_name: '', email: '', password: '' }));
+      setEditId(null);
+      setForm(blank);
       await reload();
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const startEdit = (r: SettingsData['reps'][number]) => {
+    setForm({
+      name: r.real_name ?? r.name, pseudo_name: r.pseudo_name ?? '', email: r.email, password: '',
+      category: (r.category ?? 'ebook') as Category, region: (r.region ?? 'US') as Region,
+      shift_start: r.shift_start ?? '', shift_end: r.shift_end ?? '', role: r.role,
+    });
+    setEditId(r.id);
+    setAdding(true);
+    setError(null);
+  };
+
+  const rowCall = async (id: number, call: () => Promise<unknown>) => {
+    setRowBusy(id);
+    setRowError(null);
+    try { await call(); await reload(); } catch (err) { setRowError(errorText(err)); } finally { setRowBusy(null); }
   };
 
   return (
@@ -123,13 +150,15 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
         </div>
       </Section>
 
-      <Section title="Reps" right={isAdmin && !adding ? <button type="button" className="btn" onClick={() => setAdding(true)}>Add rep</button> : null}>
+      <Section title="Reps" right={isAdmin && !adding ? <button type="button" className="btn" onClick={() => { setForm(blank); setEditId(null); setAdding(true); }}>Add rep</button> : null}>
         {adding && (
           <form className="form-grid" onSubmit={submit} style={{ padding: '4px 0 14px' }}>
             <label htmlFor="r-name">Real name</label><input id="r-name" className="field" value={form.name} onChange={set('name')} required />
             <label htmlFor="r-pseudo">Name customers see</label><input id="r-pseudo" className="field" value={form.pseudo_name} onChange={set('pseudo_name')} required />
             <label htmlFor="r-email">Email</label><input id="r-email" className="field" type="email" value={form.email} onChange={set('email')} required />
-            <label htmlFor="r-pass">Temporary password</label><input id="r-pass" className="field" type="password" autoComplete="new-password" minLength={8} value={form.password} onChange={set('password')} required />
+            <label htmlFor="r-pass">{editId ? 'New password' : 'Temporary password'}</label><input id="r-pass" className="field" type="password" autoComplete="new-password" minLength={8} placeholder={editId ? 'Leave empty to keep' : ''} value={form.password} onChange={set('password')} required={!editId} />
+            <label htmlFor="r-role">Role</label>
+            <select id="r-role" className="field" value={form.role} onChange={set('role')}><option value="rep">Rep</option><option value="admin">Admin</option></select>
             <label htmlFor="r-cat">Category</label>
             <select id="r-cat" className="field" value={form.category} onChange={set('category')}><option value="ebook">E-book</option><option value="website">Website</option></select>
             <label htmlFor="r-reg">Region</label>
@@ -142,8 +171,8 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
             </div>
             <span />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button type="submit" className="btn btn--dark" disabled={busy}>{busy ? 'Saving…' : 'Add rep'}</button>
-              <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
+              <button type="submit" className="btn btn--dark" disabled={busy}>{busy ? 'Saving…' : editId ? 'Save changes' : 'Add rep'}</button>
+              <button type="button" className="btn" onClick={() => { setAdding(false); setEditId(null); }}>Cancel</button>
               {error && <span className="tone-lost" role="alert">{error}</span>}
             </div>
           </form>
@@ -151,15 +180,17 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
         <div className="table-wrap">
           <table className="table" style={{ minWidth: 700 }}>
             <thead><tr>
-              <th scope="col" style={{ width: '20%' }}>Rep</th>
-              <th scope="col" style={{ width: '16%' }}>Category</th>
-              <th scope="col" style={{ width: '10%' }}>Region</th>
-              <th scope="col" style={{ width: '24%' }}>Shift (Karachi time)</th>
-              <th scope="col" style={{ width: '14%' }}>Role</th>
-              <th scope="col" style={{ width: '16%' }}>Status</th>
+              <th scope="col" style={{ width: '18%' }}>Rep</th>
+              <th scope="col" style={{ width: '12%' }}>Category</th>
+              <th scope="col" style={{ width: '8%' }}>Region</th>
+              <th scope="col" style={{ width: '18%' }}>Shift (Karachi time)</th>
+              <th scope="col" style={{ width: '9%' }}>Role</th>
+              <th scope="col" style={{ width: '10%' }}>Status</th>
+              <th scope="col" style={{ width: '25%' }}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
-              {settings.reps.length === 0 && <TableNote cols={6}>No reps yet.</TableNote>}
+              {rowError && <TableNote cols={7}><span className="tone-lost" role="alert">{rowError}</span></TableNote>}
+              {settings.reps.length === 0 && <TableNote cols={7}>No reps yet.</TableNote>}
               {settings.reps.map((r) => (
                 <tr key={r.id}>
                   <th scope="row">{r.name}</th>
@@ -167,7 +198,19 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
                   <td>{r.region ?? '-'}</td>
                   <td>{shiftLabel(r.shift_start, r.shift_end)}</td>
                   <td>{r.role === 'admin' ? 'Admin' : 'Rep'}</td>
-                  <td>{r.status === 'active' ? 'Active' : 'Disabled'}</td>
+                  <td className={r.status === 'active' ? '' : 'tone-warn'}>{r.status === 'active' ? 'Active' : 'Suspended'}</td>
+                  <td>
+                    {isAdmin && (
+                      <RowActions
+                        busy={rowBusy === r.id}
+                        suspended={r.status !== 'active'}
+                        onEdit={() => startEdit(r)}
+                        onToggle={() => rowCall(r.id, () => api(`/settings/reps/${r.id}`, { method: 'PUT', body: { status: r.status === 'active' ? 'disabled' : 'active' } }))}
+                        onDelete={() => rowCall(r.id, () => api(`/settings/reps/${r.id}`, { method: 'DELETE' }))}
+                        deleteWarning={`Delete ${r.name}? Their past chats stay in History.`}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

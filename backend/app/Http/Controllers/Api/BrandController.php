@@ -50,6 +50,25 @@ class BrandController extends Controller
         return response()->json(Present::brand($brand->fresh(), true));
     }
 
+    /** Suspend (paused: chat hidden on the site) or resume a brand. */
+    public function status(Request $request, Brand $brand): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+        $data = $request->validate(['status' => ['required', 'in:draft,live,paused']]);
+        $brand->update(['status' => $data['status']]);
+
+        return response()->json(Present::brand($brand->fresh(), true));
+    }
+
+    /** Delete a brand with its plans, visitors and chats. */
+    public function destroy(Request $request, Brand $brand): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+        $brand->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
     /** Price a custom package and say whether it needs a rep's approval. */
     public function quote(Request $request, Brand $brand, PricingService $pricing): JsonResponse
     {
