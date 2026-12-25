@@ -160,15 +160,16 @@ class WidgetTest extends ApiTestCase
         $chat = Conversation::latest('id')->first();
         $this->assertSame('approval', $chat->needs_rep);
         $this->assertFalse($chat->messages()->where('body', 'like', '%$99%')->where('author', 'agent')->exists());
-        $this->assertTrue($chat->messages()->where('author', 'agent')->where('body', 'like', '%billing team%')->exists());
+        $this->assertTrue($chat->messages()->where('author', 'agent')->where('body', 'like', '%lowest I can do%')->exists());
+        $this->assertFalse($chat->messages()->where('author', 'agent')->where('body', 'like', '%billing%')->exists());
         $this->assertTrue($chat->messages()->where('author', 'note')->exists());
     }
 
     public function test_handoff_with_amount_creates_an_approval_and_shows_on_home(): void
     {
         $this->fakeClaude([
-            'messages' => ['let me check that with my billing team, one sec'],
-            'handoff' => ['reason' => 'approval', 'note' => 'Wants Pro + 30 extra pages', 'amount' => 520, 'plan' => 'Pro + 30 pages'],
+            'messages' => ['For 70 pages with publishing on 3 platforms it comes to $520 total.'],
+            'handoff' => ['reason' => 'custom_quote', 'note' => 'Wants Pro + 30 extra pages', 'amount' => 520, 'plan' => 'Pro + 30 pages'],
             'score' => 85,
         ]);
         $token = $this->start();

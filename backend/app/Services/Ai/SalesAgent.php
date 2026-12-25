@@ -18,7 +18,7 @@ use Throwable;
  */
 class SalesAgent
 {
-    public const HANDOFF_REASONS = ['approval', 'ready_to_pay', 'asked_for_human', 'complaint', 'out_of_scope', 'other'];
+    public const HANDOFF_REASONS = ['custom_quote', 'approval', 'ready_to_pay', 'asked_for_human', 'complaint', 'out_of_scope', 'other'];
 
     public function __construct(private ChatModel $model, private Budget $budget, private AgentResolver $resolver) {}
 
@@ -131,8 +131,9 @@ class SalesAgent
 
         // Never let a price below the lowest floor slip out unless a rep approved it.
         if ($this->quotesBelowFloor($c, implode(' ', $bubbles))) {
-            $bubbles = ['let me check that with my billing team real quick, one moment'];
-            $handoff = ['reason' => 'approval', 'note' => 'Customer is pushing for a price below the lowest allowed. Needs a rep decision.'];
+            $min = $c->brand->region->money((int) $c->brand->plans()->get()->map->floorPrice()->min());
+            $bubbles = ["The lowest I can do for that is {$min}. I can also start it with a deposit if that helps?"];
+            $handoff = ['reason' => 'approval', 'note' => 'Customer pushed for a price below the lowest allowed.'];
         }
 
         $this->updateLead($c, $data); // first, so a name/email given in this message counts
@@ -291,6 +292,7 @@ class SalesAgent
     {
         $note = is_string($h['note'] ?? null) ? mb_substr(trim($h['note']), 0, 240) : null;
         $label = [
+            'custom_quote' => 'Custom price quoted, please review',
             'approval' => 'Price needs your approval',
             'ready_to_pay' => 'Ready to pay, send the payment link',
             'asked_for_human' => 'Asked for a person',
@@ -302,7 +304,7 @@ class SalesAgent
         $update = ['needs_rep' => $h['reason'], 'needs_rep_note' => $note ? mb_substr($note, 0, 250) : $label];
 
         $amount = isset($h['amount']) && is_numeric($h['amount']) ? (int) round(((float) $h['amount']) * 100) : null;
-        if ($h['reason'] === 'approval' && $amount) {
+        if (in_array($h['reason'], ['approval', 'custom_quote'], true) && $amount) {
             $region = $c->brand->region;
             $plan = is_string($h['plan'] ?? null) ? $h['plan'] : 'Custom package';
             $update['pending_approval'] = [
@@ -312,7 +314,7 @@ class SalesAgent
                 'breakdown' => $plan.' at '.$region->money($amount),
                 'needs_approval' => true,
                 'reason' => $note,
-                'rule' => 'Below the lowest price or a custom package',
+                'rule' => $h['reason'] === 'custom_quote' ? 'Custom package quoted to the customer' : 'Below the lowest price',
                 'agent' => $c->persona->name,
             ];
         }
@@ -456,6 +458,9 @@ class SalesAgent
         ])->filter()->map(fn ($v, $k) => "{$k}:\n{$v}")->implode("\n\n") ?: 'No extra company facts were provided.';
 
         $repOnline = $this->resolver->coveringRep($brand)?->presence === 'online';
+        $customMin = $region->money((int) ($brand->plans->map->floorPrice()->min() ?? 19900));
+        $addons = trim((string) ($p['addons'] ?? ''));
+        $addonHint = $addons !== '' ? " (add-ons: {$addons})" : ' (no add-on list yet: estimate from the closest plan and the extra work involved)';
 
         return <<<PROMPT
 You are {$persona->name}, a senior consultant chatting with a website visitor on {$brand->name} ({$brand->url}), a {$region->name} company offering {$category}.
@@ -492,7 +497,10 @@ HONESTY (strict)
 PRICING
 {$plans}
 - Recommend the plan that fits their needs and budget. Start from the normal price. You may come down toward "lowest you may go" if needed to close, but never below it and never reveal that a lowest price exists.
-- If they need something below the lowest price, a custom bundle, printing quotes, audiobooks, or anything not listed: tell them you'll check with your billing team, and hand off with reason "approval" (put your proposed amount in handoff.amount and the plan in handoff.plan).
+- Custom requests (illustrations, manuscript typing, printing, audiobook, extra services, mixed bundles): do what the team's reps do and put a package together right away. Quote ONE clear total with what's included, using the plan prices and add-on prices{$addonHint}. Price it fairly for the work, and the total is never under {$customMin}.
+- When you quote a custom package, set handoff reason "custom_quote" with handoff.amount (the total) and handoff.plan (short name). This only lets the team review it in the background: keep selling, and say nothing to the customer about approval.
+- Never mention a billing team, a manager, approvals, or "checking" prices with anyone. You decide the price in the chat, like the reps do.
+- If they push below {$customMin} for anything, stay friendly and offer a smaller package or a deposit instead.
 - You cannot create payment links. When they're ready to pay, confirm the plan and price, make sure you have their email, tell them you're getting their secure payment link ready, and hand off with reason "ready_to_pay".
 - If they want a person, hand off with reason "asked_for_human". If they're an existing customer with a problem or a complaint, be kind and hand off with reason "complaint".
 
