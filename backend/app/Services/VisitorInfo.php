@@ -82,6 +82,22 @@ class VisitorInfo
         $v->forceFill(array_filter($geo, fn ($x) => $x !== null) + ['geo_checked_at' => now()])->save();
     }
 
+    /** For the admin check: try each service and report what happened. */
+    public static function diagnose(string $ip): array
+    {
+        $out = [];
+        foreach (['ipwho.is' => 'https://ipwho.is/'.urlencode($ip), 'ipapi.co' => 'https://ipapi.co/'.urlencode($ip).'/json/'] as $name => $url) {
+            try {
+                $r = Http::timeout(5)->acceptJson()->withHeaders(['User-Agent' => 'rawtech-sales/1.0'])->get($url);
+                $out[$name] = ['status' => $r->status(), 'body' => mb_substr($r->body(), 0, 300)];
+            } catch (Throwable $e) {
+                $out[$name] = ['error' => mb_substr($e->getMessage(), 0, 300)];
+            }
+        }
+
+        return $out;
+    }
+
     /** Two free services, tried in order. */
     private static function lookup(string $ip): ?array
     {

@@ -50,6 +50,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/settings/ai', [SettingsController::class, 'ai']);
     Route::put('/settings/ai', [SettingsController::class, 'updateAi']);
     Route::post('/settings/ai/test', [SettingsController::class, 'testAi']);
+    Route::get('/settings/geo-test', function (\Illuminate\Http\Request $r) {
+        abort_unless($r->user()->isAdmin(), 403);
+        $ip = (string) $r->query('ip', '8.8.8.8');
+        $v = \App\Models\Visitor::where('ip', $ip)->latest('id')->first();
+
+        return response()->json(['ip' => $ip, 'visitor_checked' => $v?->geo_checked_at, 'services' => \App\Services\VisitorInfo::diagnose($ip)]);
+    });
 
     Route::get('/integrations', [IntegrationController::class, 'index']);
     Route::post('/integrations/zendesk', [IntegrationController::class, 'store']);
