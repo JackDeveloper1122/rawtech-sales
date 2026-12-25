@@ -331,6 +331,21 @@ class WidgetTest extends ApiTestCase
         $this->assertSame('ready_to_pay', $chat->needs_rep);
     }
 
+    public function test_agent_never_claims_to_have_sent_an_email(): void
+    {
+        $this->fakeClaude(['messages' => ['Take all the time you need. I have emailed the details and pricing to you.'], 'handoff' => null]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'I need time to think']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);
+
+        $chat = Conversation::latest('id')->first();
+        $bodies = $chat->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringNotContainsString('I have emailed', $bodies);
+        $this->assertStringContainsString('sent to your email shortly', $bodies);
+        $this->assertSame('send_details', $chat->needs_rep);
+    }
+
     public function test_a_new_message_replaces_unsent_bubbles_with_one_reply(): void
     {
         $this->fakeClaude(['messages' => ['first reply', 'second bubble'], 'handoff' => null]);

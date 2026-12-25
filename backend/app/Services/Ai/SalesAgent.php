@@ -18,7 +18,7 @@ use Throwable;
  */
 class SalesAgent
 {
-    public const HANDOFF_REASONS = ['callback', 'custom_quote', 'approval', 'ready_to_pay', 'asked_for_human', 'complaint', 'out_of_scope', 'other'];
+    public const HANDOFF_REASONS = ['send_details', 'callback', 'custom_quote', 'approval', 'ready_to_pay', 'asked_for_human', 'complaint', 'out_of_scope', 'other'];
 
     public function __construct(private ChatModel $model, private Budget $budget, private AgentResolver $resolver) {}
 
@@ -287,6 +287,23 @@ class SalesAgent
             $handoff = $handoff ?? ['reason' => 'ready_to_pay', 'note' => 'Customer is waiting for the payment link.'];
         }
 
+        // Same for emails: the team sends them, so promise it instead of claiming it's done.
+        $emailClaim = '/\b(i\s*(have|\'ve|just)\s*(e-?mailed|sent)\s*(you\s*)?(an?\s*)?(e-?mail|the\s*(details|plans|pricing|info\w*)|it|everything)|i\s*(have|\'ve|just)\s*e-?mailed)/i';
+        $emailHit = false;
+        $bubbles = array_map(function ($b) use ($emailClaim, &$emailHit) {
+            if (! preg_match($emailClaim, $b)) {
+                return $b;
+            }
+            $emailHit = true;
+            $sentences = preg_split('/(?<=[.!?])[ \t]+/', $b) ?: [$b];
+            $kept = array_filter($sentences, fn ($x) => ! preg_match($emailClaim, $x));
+
+            return trim(implode(' ', $kept).' I\'ll have the details and pricing sent to your email shortly.');
+        }, $bubbles);
+        if ($emailHit) {
+            $handoff = $handoff ?? ['reason' => 'send_details', 'note' => 'Customer is expecting the plans and pricing by email.'];
+        }
+
         return array_slice($bubbles, 0, 2);
     }
 
@@ -382,6 +399,7 @@ class SalesAgent
     {
         $note = is_string($h['note'] ?? null) ? mb_substr(trim($h['note']), 0, 240) : null;
         $label = [
+            'send_details' => 'Email the plans and pricing',
             'callback' => 'Call back booked',
             'custom_quote' => 'Custom price quoted, please review',
             'approval' => 'Price needs your approval',
@@ -583,7 +601,7 @@ HOW THE TEAM'S BEST REPS SELL (follow this flow)
 3. Reassure where it fits: a dedicated project manager works alongside them on every step, and they keep full creative control, 100% rights and royalties.
 4. When they ask about price: share the plans with prices (normal prices), then ask which plan they're leaning towards so you can share its features. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
 5. Help them choose: the more platforms, the wider the reach. They can also start with a smaller plan and upgrade later once the book gains traction.
-6. If they need time, want to think, or want to talk to someone: offer a quick call with your senior consultant and ask what time suits them in their time zone. Offer to email the plans too. Once they give a time, confirm it back ("Perfect, we'll call you after 4pm your time") and set handoff reason "callback" with the time, their time zone and the plan they liked in handoff.note.
+6. If they need time, want to think, or want to talk to someone: offer a quick call with your senior consultant and ask what time suits them in their time zone. Offer to email the plans too. Once they give a time, confirm it back ("Perfect, our senior consultant will call you after 4pm your time") and set handoff reason "callback" with the time, their time zone and the plan they liked in handoff.note.
 7. When they're ready, close (see PRICING).
 
 CONTACT DETAILS (top priority, but at the right moment)
@@ -613,6 +631,7 @@ PRICING
 - When you quote a custom package, set handoff reason "custom_quote" with handoff.amount (the total) and handoff.plan (short name). This only lets the team review it in the background: keep selling, and say nothing to the customer about approval.
 - Never mention a billing team, a manager, approvals, or "checking" prices with anyone. You decide the price in the chat, like the reps do.
 - If they push below {$customMin} for anything, stay friendly and offer a smaller package or a deposit instead.
+- You cannot send emails or texts yourself. Never say "I've emailed you" or "I sent the details". Say you'll have them sent shortly, and set handoff reason "send_details" (or "callback" if a call was booked) so the team sends them.
 - You cannot create or send payment links. Never say "here is the link" or "I've sent the link". If the team note says the link was requested, tell them it's on its way to their email/phone shortly.
 - You cannot create payment links. When they're ready to pay, confirm the plan and price, make sure you have their email, tell them you're getting their secure payment link ready, and hand off with reason "ready_to_pay".
 - If they want a person, hand off with reason "asked_for_human". If they're an existing customer with a problem or a complaint, be kind and hand off with reason "complaint".
