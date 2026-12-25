@@ -138,6 +138,7 @@ class SalesAgent
 
         $this->updateLead($c, $data); // first, so a name/email given in this message counts
         $bubbles = $this->dropEarlyAsks($c, $bubbles);
+        $bubbles = $this->ensurePrice($c, $bubbles, $handoff);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
             $bubbles = count($bubbles) >= 2 ? [$bubbles[0].' '.$bubbles[1], $ask] : [...$bubbles, $ask];
         }
@@ -216,6 +217,24 @@ class SalesAgent
             ! $v->email => 'And your email, so I can send everything over in writing?',
             default => 'May I also have a contact number, just in case we get disconnected?',
         };
+    }
+
+    /** A price question always gets a number. If the reply dodged it, lead with the starting price. */
+    private function ensurePrice(Conversation $c, array $bubbles, ?array $handoff): array
+    {
+        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
+        $asked = preg_match('/\b(price|pricing|cost|costs|how much|quote|charges?|fees?|rates?)\b/', $lastVisitor);
+        if (! $asked || preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles)) || $handoff) {
+            return $bubbles;
+        }
+        $plans = $c->brand->plans()->orderBy('price')->get();
+        if ($plans->isEmpty()) {
+            return $bubbles;
+        }
+        $region = $c->brand->region;
+        $line = 'Our packages start at '.$region->money($plans->first()->price).' and go up to '.$region->money($plans->max('price')).' depending on what you need.';
+
+        return count($bubbles) >= 2 ? [$line, $bubbles[0].' '.$bubbles[1]] : [$line, ...$bubbles];
     }
 
     /** The model sometimes asks too soon; remove name/contact asks that come before their moment. */
@@ -356,7 +375,7 @@ class SalesAgent
         }
         $last = (string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body');
 
-        return (bool) preg_match('/\b(price|pricing|cost|how much|budget|discount|cheaper|expensive|afford|pay|payment|refund|guarantee|deposit|plan|package)\b/i', $last);
+        return (bool) preg_match('/\b(price|pricing|cost|how much|budget|discount|cheaper|expensive|afford|pay|payment|refund|guarantee|deposit|plan|package|illustrat\w*|typing|typed|audiobook|print\w*|ghostwrit\w*|custom)\b/i', $last);
     }
 
     /** Strip the giveaways that make a reply read like an AI wrote it. */
@@ -560,6 +579,6 @@ PROMPT;
         $missing = collect(['name' => $v->name, 'email' => $v->email, 'phone' => $v->phone])->filter(fn ($x) => blank($x))->keys()->implode(', ');
         $still = $missing ? "Still need: {$missing}." : 'Still need: nothing, you have name, email and phone.';
 
-        return "Customer is on page: {$page}. Their local time is about {$local}. Visits: {$v->visits}.\nKnown so far: {$known}.\n\nChat so far:\n{$body}\n\n{$still}\nWrite your next reply as the JSON object.";
+        return "Customer is on page: {$page}. Their local time is about {$local}. Visits: {$v->visits}.\nKnown so far: {$known}.\n\nChat so far:\n{$body}\n\n{$still}\nYou are {$c->persona->name}. Write ONLY your own next reply to the customer (never write the customer's words), as the JSON object.";
     }
 }
