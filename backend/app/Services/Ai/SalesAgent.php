@@ -80,6 +80,99 @@ class SalesAgent
         return $next && now()->addSecond()->gte($next->sent_at->copy()->subMilliseconds((int) (Timing::typingEstimate($next->body) * 1000)));
     }
 
+    public const NUDGE_AFTER = [30, 90]; // seconds of silence before the 1st and 2nd follow-up
+
+    /**
+     * The customer went quiet: send one short, natural follow-up (max 2 per silence).
+     * Skipped while they type, after they leave, when a rep owns the chat, or when they're waiting on the team.
+     */
+    public function maybeNudge(Conversation $c, bool $visitorTyping = false): bool
+    {
+        if ($visitorTyping) {
+            Cache::put("visitor-typing-{$c->id}", 1, 8);
+
+            return false;
+        }
+        if ($c->owner !== 'agent' || ! $c->isOpen() || $c->reply_due_at || Cache::has("visitor-typing-{$c->id}")
+            || in_array($c->needs_rep, ['ready_to_pay', 'callback', 'asked_for_human', 'complaint', 'approval', 'no_ai', 'budget', 'error'], true)) {
+            return false;
+        }
+
+        $lastVisitor = $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->first();
+        if (! $lastVisitor) {
+            return false; // they haven't engaged yet
+        }
+        if (preg_match('/\b(bye|goodbye|thanks?,? bye|talk (to you )?later|ttyl|that\'?s all|have a good (day|night))\b/i', $lastVisitor->body)) {
+            return false;
+        }
+        $last = $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->first();
+        if (! $last || $last->id < $lastVisitor->id || $last->sent_at->isFuture()) {
+            return false; // it's our turn, or we're still "typing"
+        }
+
+        $key = "nudges-{$c->id}-{$lastVisitor->id}";
+        $sent = (int) Cache::get($key, 0);
+        if ($sent >= count(self::NUDGE_AFTER) || $last->sent_at->gt(now()->subSeconds(self::NUDGE_AFTER[$sent]))) {
+            return false;
+        }
+
+        $lock = Cache::lock('agent-reply-'.$c->id, 60);
+        if (! $lock->get()) {
+            return false;
+        }
+        try {
+            Cache::put($key, $sent + 1, now()->addHours(6));
+            $text = $this->nudgeText($c, $sent);
+            if ($text === null) {
+                return false;
+            }
+            $c->messages()->create([
+                'author' => 'agent',
+                'body' => $text,
+                'sent_at' => now()->addMilliseconds((int) (Timing::typing($text) * 1000)),
+            ]);
+            $c->touch();
+
+            return true;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** Follow-up wording: from the AI with the chat in view, or a safe line the team would use. */
+    private function nudgeText(Conversation $c, int $n): ?string
+    {
+        $c->loadMissing('brand.region', 'brand.category', 'persona', 'visitor');
+        $v = $c->visitor;
+        $fallback = $n === 0
+            ? 'Just checking in, are you still there?'
+            : ($v->email ? 'No rush at all. I\'ll be right here whenever you\'re ready.' : 'No rush at all. If you need to step away, just leave your email and I\'ll send everything over.');
+
+        if (! $this->model->provider() || $this->budget->level() !== 'ok') {
+            return $fallback;
+        }
+        try {
+            $instruction = $n === 0
+                ? 'The customer has not replied for about 30 seconds. Write ONE short, friendly follow-up to re-engage them, based on the chat: for example make your last question easier to answer, give two simple options, or suggest the next step. Do not repeat your last message word for word. Do not ask for contact details.'
+                : 'The customer still has not replied. Write ONE short, relaxed last follow-up that takes the pressure off'.($v->email ? '' : ', and mention they can leave their email so you can send the details').'. Do not ask a new question about their project.';
+            $res = $this->model->complete('chat', $this->systemPrompt($c->brand, $c), [
+                ['role' => 'user', 'content' => $this->transcript($c)."\n\n".$instruction.' Reply with the JSON object, one message only, handoff null.'],
+            ], 300, $c->id);
+            $msg = (string) (self::readReply($res['text'])['messages'][0] ?? '');
+            $msg = self::humanize(mb_substr(trim($msg), 0, 300));
+            $none = null;
+            if ($msg === '' || self::deniesBeingAi($msg) || $this->noFakeLinks([$msg], $none) !== [$msg]) {
+                return $fallback;
+            }
+
+            return $msg;
+        } catch (Throwable $e) {
+            Log::info('Nudge used the fallback line', ['conversation' => $c->id, 'error' => $e->getMessage()]);
+
+            return $fallback;
+        }
+    }
+
     public function reply(Conversation $c): void
     {
         $c->loadMissing('brand.region', 'brand.category', 'persona', 'visitor');

@@ -162,7 +162,10 @@
     el.input.placeholder = c.placeholder; el.input.maxLength = 2000;
     el.input.setAttribute('aria-label', 'Type a message');
     el.input.oninput = function () {};
-    el.input.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+    el.input.onkeydown = function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return; }
+      state.lastKey = Date.now(); // so follow-ups never interrupt someone who's typing
+    };
     compose.appendChild(el.input);
 
     var foot = h('div', 'foot');
@@ -308,7 +311,8 @@
 
   function poll() {
     if (!state.token) return;
-    call('/poll', { token: state.token, after: state.lastId })
+    var typingNow = !!(state.lastKey && Date.now() - state.lastKey < 6000 && el.input && el.input.value.trim());
+    call('/poll', { token: state.token, after: state.lastId, typing: typingNow })
       .then(function (d) {
         state.failed = 0;
         var fresh = merge(d.messages);

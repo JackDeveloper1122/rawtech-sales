@@ -123,7 +123,9 @@ class WidgetController extends Controller
         }
 
         @set_time_limit(90);
-        $this->agent->tick($chat);
+        if (! $this->agent->tick($chat)) {
+            $this->agent->maybeNudge($chat, (bool) ($in['typing'] ?? false));
+        }
         $chat->refresh();
 
         return response()->json([

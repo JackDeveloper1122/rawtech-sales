@@ -385,6 +385,59 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(['Nice to meet you.'], SalesAgent::readReply('Nice to meet you.')['messages']);
     }
 
+    public function test_quiet_customer_gets_up_to_two_follow_ups(): void
+    {
+        $reply = fn (array $r) => ['content' => [['type' => 'text', 'text' => json_encode($r)]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]];
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push($reply(['messages' => ['Nice! What genre is it?']]))
+            ->push($reply(['messages' => ['Is it fiction or non-fiction? Either is fine.']]))
+            ->push($reply(['messages' => ['No rush, I am here whenever you are ready.']]))]);
+        $token = $this->start();
+        $chat = fn () => Conversation::latest('id')->first();
+        $agentCount = fn () => $chat()->messages()->where('author', 'agent')->count();
+
+        $this->w('/messages', ['token' => $token, 'text' => 'hi i want to publish my book']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);          // the reply
+        $this->travel(15)->seconds();
+        $this->w('/poll', ['token' => $token]);          // reply delivered, too soon to nudge
+        $base = $agentCount();
+
+        $this->travel(20)->seconds();
+        $this->w('/poll', ['token' => $token, 'typing' => true]); // typing: no nudge
+        $this->assertSame($base, $agentCount());
+
+        $this->travel(15)->seconds();
+        $this->w('/poll', ['token' => $token]);          // 30s+ quiet: 1st follow-up
+        $this->assertSame($base + 1, $agentCount());
+
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);          // too soon for the 2nd
+        $this->assertSame($base + 1, $agentCount());
+
+        $this->travel(70)->seconds();
+        $this->w('/poll', ['token' => $token]);          // 2nd follow-up
+        $this->assertSame($base + 2, $agentCount());
+
+        $this->travel(300)->seconds();
+        $this->w('/poll', ['token' => $token]);          // never a 3rd
+        $this->assertSame($base + 2, $agentCount());
+    }
+
+    public function test_no_follow_up_when_a_rep_owns_the_chat(): void
+    {
+        $this->fakeClaude(['messages' => ['ok']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hello']);
+        $this->asRep('Megan');
+        $chat = Conversation::latest('id')->first();
+        $this->postJson("/api/conversations/{$chat->id}/take-over")->assertOk();
+        $this->postJson("/api/conversations/{$chat->id}/reply", ['text' => 'hi there!'])->assertOk();
+        $this->travel(200)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('id', '>', $chat->messages()->where('author', 'human')->max('id'))->count());
+    }
+
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
