@@ -127,7 +127,7 @@ class SalesAgent
             ->reject(fn ($m) => self::deniesBeingAi($m))
             ->values()->all();
         if (count($bubbles) > 2) { // a person sends one or two messages, not a burst
-            $bubbles = [$bubbles[0], implode(' ', array_slice($bubbles, 1))];
+            $bubbles = [$bubbles[0], implode("\n", array_slice($bubbles, 1))];
         }
 
         $handoff = is_array($data['handoff'] ?? null) && in_array($data['handoff']['reason'] ?? null, self::HANDOFF_REASONS, true)
@@ -146,7 +146,7 @@ class SalesAgent
         $bubbles = $this->noRepeatAsks($c, $bubbles);
         $bubbles = $this->noFakeLinks($bubbles, $handoff);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
-            $bubbles = count($bubbles) >= 2 ? [$bubbles[0].' '.$bubbles[1], $ask] : [...$bubbles, $ask];
+            $bubbles = count($bubbles) >= 2 ? [$bubbles[0]."\n".$bubbles[1], $ask] : [...$bubbles, $ask];
         }
 
         if ($bubbles === [] && ! $handoff) {
@@ -237,7 +237,7 @@ class SalesAgent
 
         $out = [];
         foreach ($bubbles as $b) {
-            $sentences = preg_split('/(?<=[.!?])\s+/', trim($b)) ?: [$b];
+            $sentences = preg_split('/(?<=[.!?])[ \t]+/', trim($b)) ?: [$b];
             $left = array_filter($sentences, function ($x) use ($v, $askedPhone, $askedEmail, $askedName) {
                 $l = strtolower($x);
                 if (! str_contains($l, '?')) {
@@ -305,7 +305,7 @@ class SalesAgent
         $region = $c->brand->region;
         $line = 'Our packages start at '.$region->money($plans->first()->price).' and go up to '.$region->money($plans->max('price')).' depending on what you need.';
 
-        return count($bubbles) >= 2 ? [$line, $bubbles[0].' '.$bubbles[1]] : [$line, ...$bubbles];
+        return count($bubbles) >= 2 ? [$line, $bubbles[0]."\n".$bubbles[1]] : [$line, ...$bubbles];
     }
 
     /** The model sometimes asks too soon; remove name/contact asks that come before their moment. */
@@ -330,7 +330,7 @@ class SalesAgent
         $kept = [];
         foreach ($bubbles as $b) {
             // Cut only the asking sentence, keep the rest of the bubble.
-            $sentences = preg_split('/(?<=[.!?])\s+/', trim($b)) ?: [$b];
+            $sentences = preg_split('/(?<=[.!?])[ \t]+/', trim($b)) ?: [$b];
             $left = trim(implode(' ', array_filter($sentences, fn ($x) => ! $tooEarly($x))));
             if ($left !== '') {
                 $kept[] = $left;
@@ -465,8 +465,9 @@ class SalesAgent
             '/\blet me know if you have any (other|more|further) questions[.!]?/i' => '',
         ];
         $text = preg_replace(array_keys($patterns), array_values($patterns), $text);
-        $text = preg_replace('/\s{2,}/', ' ', trim($text));
-        $text = preg_replace(['/,\s*,/', '/\s+([,.!?])/'], [',', '$1'], $text);
+        $text = preg_replace(['/[ \t]{2,}/', '/ *\n */'], [' ', "\n"], trim($text));
+        X // list items on their own lines
+        $text = preg_replace(['/,[ \t]*,/', '/[ \t]+([,.!?])/'], [',', '$1'], $text);
 
         return $text !== '' ? mb_strtoupper(mb_substr($text, 0, 1)).mb_substr($text, 1) : '';
     }
