@@ -342,7 +342,8 @@
   }
 
   function pageBody(extra) {
-    var b = { token: state.token, page: location.href, title: document.title, referrer: document.referrer };
+    var tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* old browser */ }
+    var b = { token: state.token, page: location.href, title: document.title, referrer: document.referrer, tz: tz };
     for (var k in extra) b[k] = extra[k];
     return b;
   }

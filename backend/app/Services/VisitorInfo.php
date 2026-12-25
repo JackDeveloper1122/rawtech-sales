@@ -79,13 +79,22 @@ class VisitorInfo
             Cache::put('geo:'.$v->ip, $geo, now()->addWeek());
         }
 
-        $v->forceFill(array_filter($geo, fn ($x) => $x !== null) + ['geo_checked_at' => now()])->save();
+        $geo = array_filter($geo, fn ($x) => $x !== null);
+        if ($v->timezone) {
+            unset($geo['timezone']); // keep the browser's own time zone
+        }
+        $v->forceFill($geo + ['geo_checked_at' => now()])->save();
     }
 
     /** For the admin check: try each service and report what happened. */
     public static function diagnose(string $ip): array
     {
         $out = [];
+        try {
+            $out['local database'] = self::fromDatabase($ip) ?? (is_file(storage_path('app/geo/dbip-city-lite.mmdb')) ? 'no match' : 'not downloaded yet');
+        } catch (Throwable $e) {
+            $out['local database'] = 'error: '.$e->getMessage();
+        }
         foreach (['ipwho.is' => 'https://ipwho.is/'.urlencode($ip), 'ipapi.co' => 'https://ipapi.co/'.urlencode($ip).'/json/'] as $name => $url) {
             try {
                 $r = Http::timeout(5)->acceptJson()->withHeaders(['User-Agent' => 'rawtech-sales/1.0'])->get($url);
@@ -98,9 +107,42 @@ class VisitorInfo
         return $out;
     }
 
-    /** Two free services, tried in order. */
+    /** Local DB-IP Lite database (no limits), downloaded monthly to storage/app/geo by the deploy. */
+    public static function fromDatabase(string $ip): ?array
+    {
+        $file = storage_path('app/geo/dbip-city-lite.mmdb');
+        if (! is_file($file) || ! class_exists(\MaxMind\Db\Reader::class)) {
+            return null;
+        }
+        static $reader = null;
+        $reader ??= new \MaxMind\Db\Reader($file);
+        $r = $reader->get($ip);
+        if (! is_array($r) || empty($r['country']['iso_code'])) {
+            return null;
+        }
+
+        return [
+            'country' => $r['country']['iso_code'],
+            'country_name' => $r['country']['names']['en'] ?? null,
+            'region_name' => $r['subdivisions'][0]['names']['en'] ?? null,
+            'city' => $r['city']['names']['en'] ?? null,
+            'lat' => $r['location']['latitude'] ?? null,
+            'lng' => $r['location']['longitude'] ?? null,
+            'timezone' => $r['location']['time_zone'] ?? null,
+        ];
+    }
+
+    /** Local database first; two free web services as a backup. */
     private static function lookup(string $ip): ?array
     {
+        try {
+            if ($local = self::fromDatabase($ip)) {
+                return $local;
+            }
+        } catch (Throwable $e) {
+            Log::info('Local IP database failed', ['error' => $e->getMessage()]);
+        }
+
         $providers = [
             function () use ($ip) {
                 $d = Http::timeout(4)->acceptJson()->get('https://ipwho.is/'.urlencode($ip))->json();

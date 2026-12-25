@@ -281,6 +281,10 @@ class WidgetController extends Controller
         if ($ip !== $visitor->ip) {
             $fill += ['ip' => $ip, 'geo_checked_at' => null];
         }
+        $tz = (string) ($in['tz'] ?? '');
+        if ($tz && in_array($tz, timezone_identifiers_list(), true)) {
+            $fill['timezone'] = $tz; // the visitor's own clock setting, more exact than the IP
+        }
         $ref = mb_substr((string) ($in['referrer'] ?? ''), 0, 500);
         if (! $visitor->referrer && $ref && parse_url($ref, PHP_URL_HOST) !== parse_url((string) ($in['page'] ?? ''), PHP_URL_HOST)) {
             $fill['referrer'] = $ref;

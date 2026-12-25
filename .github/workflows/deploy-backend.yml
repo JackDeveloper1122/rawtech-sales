@@ -122,6 +122,18 @@ jobs:
           done
           if [ -z "$ANTHROPIC_API_KEY$GEMINI_API_KEY" ]; then echo "::notice::No AI key yet: the live agent stays off and chats go to reps."; fi
 
+      - name: IP location database (DB-IP Lite, free, refreshed monthly)
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"
+          $SSH 'cd ~/'"$APP_DIR"' && mkdir -p storage/app/geo && f=storage/app/geo/dbip-city-lite.mmdb
+            if [ -s "$f" ] && [ -z "$(find "$f" -mtime +32)" ]; then echo "location database is current"; exit 0; fi
+            for m in $(date +%Y-%m) $(date -d "-1 month" +%Y-%m 2>/dev/null); do
+              if curl -fsSL -m 600 "https://download.db-ip.com/free/dbip-city-lite-$m.mmdb.gz" -o "$f.gz"; then
+                gunzip -c "$f.gz" > "$f.tmp" && mv "$f.tmp" "$f" && rm -f "$f.gz" && echo "downloaded $m" && exit 0
+              fi
+            done
+            echo "download failed"; exit 1' || echo "::warning::Could not download the IP location database. Locations use the web services until the next deploy."
+
       - name: Run the scheduler every minute (cron)
         run: |
           SSH="ssh -i $HOME/.ssh/deploy -o BatchMode=yes ${{ steps.host.outputs.host }}"

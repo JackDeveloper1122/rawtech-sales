@@ -57,6 +57,7 @@ export function VisitorDetails({ visitor, mapHeight = 140 }: { visitor: ApiVisit
           <div key={k}><dt>{k}</dt><dd>{val}</dd></div>
         ))}
       </dl>
+      <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="faint" style={{ fontSize: 11 }}>IP geolocation by DB-IP</a>
     </div>
   );
 }
