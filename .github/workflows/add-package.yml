@@ -1,0 +1,31 @@
+name: Add composer package (one-time)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/add-package.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - name: Require maxmind-db/reader (reads the free DB-IP location database)
+        working-directory: backend
+        run: composer require maxmind-db/reader:^1.11 --no-interaction --no-progress --no-scripts
+      - name: Commit composer.json and composer.lock, remove this workflow
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git rm -q .github/workflows/add-package.yml
+          git add backend/composer.json backend/composer.lock
+          git commit -m "Add maxmind-db/reader for local IP location lookups"
+          git push
