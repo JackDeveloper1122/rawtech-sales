@@ -523,7 +523,7 @@ class WidgetTest extends ApiTestCase
 
     public function test_new_book_brands_get_the_reps_ladder_and_promo(): void
     {
-        $admin = \App\Models\User::where('role', 'admin')->firstOrFail();
+        $admin = \App\Models\User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin, 'sanctum')->postJson('/api/brands', ['name' => 'Book Writers League', 'url' => 'https://bookwritersleague.example', 'category' => 'ebook', 'region' => 'AU'])->assertCreated();
         $b = Brand::where('name', 'Book Writers League')->firstOrFail();
         $this->assertStringContainsString('instead of', SalesAgent::planLines($b));
