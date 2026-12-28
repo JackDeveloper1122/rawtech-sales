@@ -361,17 +361,17 @@ class SalesAgent
         }
 
         // Name: once they've said what they need (2nd visitor message), unless the reply already asks a question.
-        if (! $v->name && $turns >= 2 && $count($askedName) < 2 && ! str_contains($reply, '?')) {
+        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?)\b/', $lastVisitor)
+            || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply)
+            || ($c->messages()->where('author', 'visitor')->pluck('body')->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote)\b/i', $b))
+                && ! preg_match('/\$\s?\d/', $team->implode(' ')));
+        if (! $v->name && $turns >= 2 && $count($askedName) < 2 && ! str_contains($reply, '?') && ! ($priceTalk && ! $v->email && ! $v->phone)) {
             return 'May I know your name, by the way?';
         }
 
         if ($v->email && $v->phone) {
             return null;
         }
-        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?)\b/', $lastVisitor)
-            || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply)
-            || ($c->messages()->where('author', 'visitor')->pluck('body')->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote)\b/i', $b))
-                && ! preg_match('/\$\s?\d/', $team->implode(' ')));
         $thinking = preg_match('/\b(think about it|get back|let me check|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
         $momentum = $turns >= 5;
         if (! ($priceTalk || $thinking || $momentum) || $count($askedContact) >= 3) {
