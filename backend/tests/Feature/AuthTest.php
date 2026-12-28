@@ -35,4 +35,21 @@ class AuthTest extends ApiTestCase
         $this->getJson('/api/home')->assertUnauthorized();
         $this->getJson('/api/visitors')->assertUnauthorized();
     }
+
+    public function test_login_ignores_email_capitals_and_spaces(): void
+    {
+        $u = \App\Models\User::where('role', 'rep')->firstOrFail();
+        $u->update(['password' => 'secret-pass-1']);
+        $this->postJson('/api/login', ['email' => '  '.strtoupper($u->email).' ', 'password' => 'secret-pass-1'])->assertOk()->assertJsonStructure(['token']);
+    }
+
+    public function test_changed_admin_secret_resets_the_admin_on_deploy(): void
+    {
+        $admin = \App\Models\User::factory()->create(['email' => 'boss@example.com', 'role' => 'admin', 'password' => 'old-password-1']);
+        putenv('ADMIN_EMAIL=Boss@Example.com'); putenv('ADMIN_PASSWORD=new-password-9');
+        $_ENV['ADMIN_EMAIL'] = 'Boss@Example.com'; $_ENV['ADMIN_PASSWORD'] = 'new-password-9';
+        $this->seed(\Database\Seeders\SetupSeeder::class);
+        $this->postJson('/api/login', ['email' => 'boss@example.com', 'password' => 'new-password-9'])->assertOk();
+        putenv('ADMIN_EMAIL'); putenv('ADMIN_PASSWORD'); unset($_ENV['ADMIN_EMAIL'], $_ENV['ADMIN_PASSWORD']);
+    }
 }

@@ -20,7 +20,8 @@ class AuthController extends Controller
             'device' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $user = User::where('email', $data['email'])->first();
+        // Emails match whatever the capital letters or spaces.
+        $user = User::whereRaw('lower(email) = ?', [strtolower(trim($data['email']))])->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password) || $user->status !== 'active') {
             throw ValidationException::withMessages(['email' => 'Email or password is wrong.']);

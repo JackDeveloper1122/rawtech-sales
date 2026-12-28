@@ -158,7 +158,7 @@ function AgentsTab({ settings, isAdmin, reload }: { settings: SettingsData; isAd
           <form className="form-grid" onSubmit={submit} style={{ padding: '4px 0 14px' }}>
             <label htmlFor="r-name">Real name</label><input id="r-name" className="field" value={form.name} onChange={set('name')} required />
             <label htmlFor="r-pseudo">Name customers see</label><input id="r-pseudo" className="field" value={form.pseudo_name} onChange={set('pseudo_name')} required />
-            <label htmlFor="r-email">Email</label><input id="r-email" className="field" type="email" value={form.email} onChange={set('email')} required />
+            <label htmlFor="r-email">Email</label><input id="r-email" className="field" type="email" autoComplete="off" value={form.email} onChange={set('email')} required />
             <label htmlFor="r-pass">{editId ? 'New password' : 'Temporary password'}</label><input id="r-pass" className="field" type="password" autoComplete="new-password" minLength={8} placeholder={editId ? 'Leave empty to keep' : ''} value={form.password} onChange={set('password')} required={!editId} />
             <label htmlFor="r-role">Role</label>
             <select id="r-role" className="field" value={form.role} onChange={set('role')}><option value="rep">Rep</option><option value="admin">Admin</option></select>

@@ -65,9 +65,20 @@ class SetupSeeder extends Seeder
             Shortcut::updateOrCreate(['trigger' => $trigger], ['body' => $body]);
         }
 
+        // Admin recovery: if the ADMIN_EMAIL / ADMIN_PASSWORD secrets changed since the last deploy,
+        // reset that admin's password to the secret and make sure they can log in.
+        if (env('ADMIN_EMAIL') && env('ADMIN_PASSWORD')) {
+            $hash = hash('sha256', strtolower(trim(env('ADMIN_EMAIL'))).'|'.env('ADMIN_PASSWORD'));
+            $admin = User::whereRaw('lower(email) = ?', [strtolower(trim(env('ADMIN_EMAIL')))])->first();
+            if ($admin && \App\Models\AppSetting::get('admin_secret_hash') !== $hash) {
+                $admin->forceFill(['password' => env('ADMIN_PASSWORD'), 'status' => 'active', 'role' => 'admin'])->save();
+                \App\Models\AppSetting::put('admin_secret_hash', $hash);
+            }
+        }
+
         // First admin. Only created once; later password changes happen in the app.
         if (env('ADMIN_EMAIL') && env('ADMIN_PASSWORD')) {
-            User::firstOrCreate(['email' => env('ADMIN_EMAIL')], [
+            User::firstOrCreate(['email' => strtolower(trim(env('ADMIN_EMAIL')))], [
                 'name' => env('ADMIN_NAME', 'Admin'),
                 'pseudo_name' => env('ADMIN_NAME', 'Admin'),
                 'password' => env('ADMIN_PASSWORD'),

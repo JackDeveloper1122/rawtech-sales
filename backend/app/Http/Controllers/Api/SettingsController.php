@@ -105,6 +105,9 @@ class SettingsController extends Controller
             && User::where('role', 'admin')->where('status', 'active')->count() <= 1, 422, 'Keep at least one active admin.');
 
         $fill = collect($data)->except(['category', 'region', 'password'])->all();
+        if (isset($fill['email'])) {
+            $fill['email'] = strtolower(trim($fill['email']));
+        }
         if (array_key_exists('category', $data)) {
             $fill['category_id'] = $data['category'] ? Category::where('slug', $data['category'])->value('id') : null;
         }
