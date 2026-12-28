@@ -510,7 +510,7 @@ class WidgetTest extends ApiTestCase
         $brand = Brand::where('public_key', self::KEY)->firstOrFail();
         $brand->update(['profile' => array_merge($brand->profile ?? [], ['promo_slots' => 50, 'promo_booked' => 30])]);
         $this->start();
-        Conversation::latest('id')->first()->forceFill(['status' => 'won', 'closed_at' => now()])->save();
+        Conversation::latest('id')->first()->forceFill(['brand_id' => $brand->id, 'status' => 'won', 'closed_at' => now()])->save();
         $promo = \App\Services\Ai\Promo::for($brand->fresh());
         $this->assertSame(31, $promo->booked);
         $this->assertSame(19, $promo->left());
