@@ -120,7 +120,7 @@ class WidgetTest extends ApiTestCase
         Http::assertSentCount(1);
         $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
-        $this->travel(40)->seconds();
+        $this->travel(25)->seconds(); // delivered, but not yet 30s of silence (no follow-up)
         $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
             ->assertJsonPath('typing', false)
             ->assertJsonCount(2, 'messages')
