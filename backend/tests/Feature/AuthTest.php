@@ -46,10 +46,9 @@ class AuthTest extends ApiTestCase
     public function test_changed_admin_secret_resets_the_admin_on_deploy(): void
     {
         $admin = \App\Models\User::factory()->create(['email' => 'boss@example.com', 'role' => 'admin', 'password' => 'old-password-1']);
-        putenv('ADMIN_EMAIL=Boss@Example.com'); putenv('ADMIN_PASSWORD=new-password-9');
-        $_ENV['ADMIN_EMAIL'] = 'Boss@Example.com'; $_ENV['ADMIN_PASSWORD'] = 'new-password-9';
-        $this->seed(\Database\Seeders\SetupSeeder::class);
+        $this->assertTrue(\Database\Seeders\SetupSeeder::syncAdmin('Boss@Example.com', 'new-password-9'));
         $this->postJson('/api/login', ['email' => 'boss@example.com', 'password' => 'new-password-9'])->assertOk();
-        putenv('ADMIN_EMAIL'); putenv('ADMIN_PASSWORD'); unset($_ENV['ADMIN_EMAIL'], $_ENV['ADMIN_PASSWORD']);
+        // Same secret on the next deploy: nothing changes, so a password set later in the app is kept.
+        $this->assertFalse(\Database\Seeders\SetupSeeder::syncAdmin('boss@example.com', 'new-password-9'));
     }
 }
