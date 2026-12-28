@@ -148,8 +148,8 @@ class SalesAgent
             ? 'Just checking in, are you still there?'
             : ($v->email ? 'No rush at all. I\'ll be right here whenever you\'re ready.' : 'No rush at all. If you need to step away, just leave your email and I\'ll send everything over.');
 
-        if (! $this->model->provider() || $this->budget->level() !== 'ok') {
-            return $fallback;
+        if (! $this->model->provider() || $this->budget->level() !== 'ok' || Cache::has('ai-busy')) {
+            return $fallback; // keep AI requests for real replies when the AI is busy
         }
         try {
             $instruction = $n === 0
@@ -173,6 +173,11 @@ class SalesAgent
         }
     }
 
+    public static function isRateLimit(string $error): bool
+    {
+        return (bool) preg_match('/\b429\b|rate.?limit|quota|resource.?exhausted|too many requests|overloaded|\b503\b|\b529\b/i', $error);
+    }
+
     public function reply(Conversation $c): void
     {
         $c->loadMissing('brand.region', 'brand.category', 'persona', 'visitor');
@@ -192,8 +197,21 @@ class SalesAgent
             $data = self::readReply($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
-            // One quiet retry before calling a rep: the visitor just sees "typing…" a little longer.
             $lastVisitor = (int) $c->messages()->where('author', 'visitor')->max('id');
+
+            // AI busy (free-tier request limit): wait and try again quietly, up to 5 times (about 1 minute).
+            if (self::isRateLimit($e->getMessage())) {
+                Cache::put('ai-busy', 1, 90);
+                $tries = (int) Cache::get("agent-busy-{$c->id}-{$lastVisitor}", 0);
+                if ($tries < 5) {
+                    Cache::put("agent-busy-{$c->id}-{$lastVisitor}", $tries + 1, 600);
+                    $c->update(['reply_due_at' => now()->addSeconds(4 + $tries * 4)]);
+
+                    return;
+                }
+            }
+
+            // One quiet retry before calling a rep: the visitor just sees "typing…" a little longer.
             if (Cache::add("agent-retry-{$c->id}-{$lastVisitor}", 1, 600)) {
                 \App\Models\AppSetting::put('ai_last_error', ['message' => mb_substr($e->getMessage(), 0, 300), 'at' => now()->toIso8601String()]);
                 $c->update(['reply_due_at' => now()->addSecond()]);

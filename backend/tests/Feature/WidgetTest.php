@@ -438,6 +438,27 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('id', '>', $chat->messages()->where('author', 'human')->max('id'))->count());
     }
 
+    public function test_busy_ai_is_retried_quietly(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push(['error' => ['message' => 'Rate limit exceeded']], 429)
+            ->push(['error' => ['message' => 'Rate limit exceeded']], 429)
+            ->push(['error' => ['message' => 'Rate limit exceeded']], 429)
+            ->push(['content' => [['type' => 'text', 'text' => json_encode(['messages' => ['Hi! What genre is it?']])]], 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]])]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hello']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token]);   // busy (with its own internal retry), try again later
+        $chat = Conversation::latest('id')->first();
+        $this->assertNotNull($chat->fresh()->reply_due_at);
+        $this->assertNull($chat->fresh()->needs_rep, 'no hand-off just because the AI was busy');
+
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->assertSame('Hi! What genre is it?', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
+        $this->assertTrue(SalesAgent::isRateLimit('Gemini API error: Resource has been exhausted (e.g. check quota).'));
+    }
+
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void
     {
         $this->assertSame('Sure, we can help with that.', SalesAgent::humanize('Absolutely! Sure — we can help with that.'));
