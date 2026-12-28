@@ -79,7 +79,7 @@ export function Notifier() {
     if (prefs.sound) ring(fresh.some((f) => f.kind === 'chat') ? 'chat' : 'visitor');
     if (prefs.desktop && 'Notification' in window && Notification.permission === 'granted' && document.hidden) {
       const f = fresh[0]!;
-      const n = new Notification(f.title, { body: f.body, tag: f.id });
+      const n = new Notification(f.title, { body: f.body, tag: f.id, icon: '/notify-icon.png', badge: '/notify-icon.png' });
       n.onclick = () => { window.focus(); if (f.conversationId) openChat(f.conversationId); else navigate('/visitors'); };
     }
     fresh.forEach((f) => window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== f.id)), f.kind === 'chat' ? 15000 : 7000));
