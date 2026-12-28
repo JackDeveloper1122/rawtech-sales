@@ -97,7 +97,7 @@ export function AttentionAlert() {
       <div className={`attn-card${urgent ? ' attn-card--urgent' : ''}`}>
         <div className="attn-head">
           <img src={logo} alt="" width={28} height={30} />
-          <span>{current.served_by || 'Emily'} needs you</span>
+          <span>{(current.served_by || 'Emily').replace(' (AI)', '')} needs you</span>
           {queue.length > 1 && <span className="attn-more">+{queue.length - 1} more</span>}
         </div>
         <h2 id="attn-title">{TITLES[current.kind] ?? 'A chat needs you'}</h2>
