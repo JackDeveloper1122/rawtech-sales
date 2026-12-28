@@ -36,7 +36,7 @@
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  font-family: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.45;
   letter-spacing: -0.003em;
@@ -366,9 +366,11 @@ button { cursor: pointer; }
   --radius: 4px;
 }
 body {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
-  line-height: 1.43;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   letter-spacing: normal;
   font-feature-settings: normal;
 }
@@ -419,3 +421,11 @@ body {
 .toast span { display: block; font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast--chat { border-left-color: #E35B66; }
 @keyframes toast-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+
+/* Readable type: slightly heavier body text, clear headings and labels */
+body { color: #2F3941; font-weight: 450; }
+b, strong, th, .page-header h1, .section h2 { font-weight: 650; }
+.table thead th { font-weight: 650; }
+.muted, .faint { font-weight: 450; }
+.nav-link, .team-head, .team-all { font-weight: 500; letter-spacing: 0.1px; }
+.btn { font-weight: 600; }
