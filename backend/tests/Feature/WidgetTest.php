@@ -458,6 +458,7 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
         $this->assertSame('Hi! What genre is it?', $chat->messages()->where('author', 'agent')->reorder('id', 'desc')->value('body'));
         $this->assertTrue(SalesAgent::isRateLimit('Gemini API error: Resource has been exhausted (e.g. check quota).'));
+        $this->assertTrue(SalesAgent::isRateLimit('Gemini API error: This model is currently experiencing high demand. Please try again later.'));
     }
 
     public function test_replies_are_cleaned_of_ai_sounding_phrases(): void

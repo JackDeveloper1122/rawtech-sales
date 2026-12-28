@@ -175,7 +175,7 @@ class SalesAgent
 
     public static function isRateLimit(string $error): bool
     {
-        return (bool) preg_match('/\b429\b|rate.?limit|quota|resource.?exhausted|too many requests|overloaded|\b503\b|\b529\b/i', $error);
+        return (bool) preg_match('/\b429\b|rate.?limit|quota|resource.?exhausted|too many requests|overloaded|high demand|unavailable|try again later|\b503\b|\b529\b/i', $error);
     }
 
     public function reply(Conversation $c): void
