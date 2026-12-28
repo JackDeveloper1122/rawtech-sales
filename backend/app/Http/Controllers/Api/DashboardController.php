@@ -18,12 +18,13 @@ class DashboardController extends Controller
 {
     public function home(): JsonResponse
     {
-        $since = Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay();
+        // Midnight in Karachi, converted to UTC (the database stores UTC times).
+        $since = Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay()->utc();
         $today = Conversation::where('created_at', '>=', $since);
 
         $total = (clone $today)->count();
         $takenOver = (clone $today)->whereHas('messages', fn ($q) => $q->where('author', 'human'))->count();
-        $won = (clone $today)->where('status', 'won');
+        $won = self::wonSince($since); // won today, even if the chat started earlier
 
         $attention = Conversation::where('status', 'open')
             ->with('visitor', 'brand', 'persona', 'rep')
@@ -64,14 +65,14 @@ class DashboardController extends Controller
         $range = $request->query('range', 'today');
         $since = match ($range) {
             'now' => Carbon::now()->subMinutes(30),
-            '7d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(7),
-            '30d' => Carbon::now(AgentResolver::SHIFT_TZ)->subDays(30),
-            default => Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay(),
+            '7d' => Carbon::now()->subDays(7),
+            '30d' => Carbon::now()->subDays(30),
+            default => Carbon::now(AgentResolver::SHIFT_TZ)->startOfDay()->utc(),
         };
 
         $brands = Brand::with('region', 'category')->get()->map(function (Brand $b) use ($since) {
             $q = $b->conversations()->where('created_at', '>=', $since);
-            $won = (clone $q)->where('status', 'won')->get();
+            $won = self::wonSince($since)->where('brand_id', $b->id)->get();
 
             return [
                 'brand' => $b->name,
@@ -89,7 +90,7 @@ class DashboardController extends Controller
             'chats' => (clone $chats)->count(),
             'open' => (clone $chats)->where('status', 'open')->count(),
             'taken_over' => (clone $chats)->whereHas('messages', fn ($q) => $q->where('author', 'human'))->count(),
-            'won' => (clone $chats)->where('status', 'won')->count(),
+            'won' => self::wonSince($since)->count(),
             'unanswered' => (clone $chats)->whereDoesntHave('messages', fn ($q) => $q->whereIn('author', ['agent', 'human']))->count(),
         ];
 
@@ -99,7 +100,9 @@ class DashboardController extends Controller
     private function team(Carbon $since): array
     {
         $reps = User::where('status', 'active')->with('category', 'region')->get()->map(function (User $u) use ($since) {
-            $convs = Conversation::where('user_id', $u->id)->where('created_at', '>=', $since)->with('brand.region')->get();
+            $won = self::wonSince($since)->where('user_id', $u->id)
+                ->whereHas('messages', fn ($m) => $m->where('author', 'human'))->with('brand.region')->get();
+            $active = Conversation::where('user_id', $u->id)->where('status', 'open')->where('owner', 'human')->count();
             $onShift = $u->shift_start && $u->shift_end
                 && AgentResolver::onShift($u->shift_start, $u->shift_end, Carbon::now());
 
@@ -110,15 +113,18 @@ class DashboardController extends Controller
                 'presence' => $onShift ? $u->presence : 'offline',
                 'shift' => $u->shift_start ? substr($u->shift_start, 0, 5).'–'.substr($u->shift_end, 0, 5) : null,
                 'status' => ! $onShift ? 'Off shift' : ucfirst($u->presence),
-                'active_chats' => $convs->where('status', 'open')->where('owner', 'human')->count(),
-                'won' => $convs->where('status', 'won')->count(),
-                'revenue' => $this->revenueByCurrency($convs->where('status', 'won')),
+                'active_chats' => $active,
+                'won' => $won->count(),
+                'revenue' => $this->revenueByCurrency($won),
                 'covers' => trim(($u->region?->code ?? '').' '.($u->category?->name ?? '')),
             ];
         });
 
         $agents = AgentPersona::with('category', 'region')->get()->map(function (AgentPersona $p) use ($since) {
-            $convs = Conversation::where('agent_persona_id', $p->id)->where('created_at', '>=', $since)->with('brand.region')->get();
+            // The AI gets the win only when no rep wrote in the chat.
+            $won = self::wonSince($since)->where('agent_persona_id', $p->id)
+                ->whereDoesntHave('messages', fn ($m) => $m->where('author', 'human'))->with('brand.region')->get();
+            $active = Conversation::where('agent_persona_id', $p->id)->where('status', 'open')->where('owner', 'agent')->count();
 
             return [
                 'id' => 'ai-'.$p->id,
@@ -126,14 +132,20 @@ class DashboardController extends Controller
                 'kind' => 'agent',
                 'presence' => 'online',
                 'status' => 'Online',
-                'active_chats' => $convs->where('status', 'open')->where('owner', 'agent')->count(),
-                'won' => $convs->where('status', 'won')->count(),
-                'revenue' => $this->revenueByCurrency($convs->where('status', 'won')),
+                'active_chats' => $active,
+                'won' => $won->count(),
+                'revenue' => $this->revenueByCurrency($won),
                 'covers' => $p->region->code.' '.$p->category->name,
             ];
         });
 
         return $reps->concat($agents)->values()->all();
+    }
+
+    /** Chats marked won since this time (by when they were won, not when they started). */
+    private static function wonSince(Carbon $since)
+    {
+        return Conversation::where('status', 'won')->where('closed_at', '>=', $since);
     }
 
     /** Won amounts per currency, e.g. ["£1,640", "$449"]. Mixed currencies are never added together. */

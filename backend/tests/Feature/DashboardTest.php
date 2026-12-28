@@ -48,4 +48,21 @@ class DashboardTest extends ApiTestCase
         $this->getJson('/api/monitor?range=7d')->assertOk()->assertJsonCount(6, 'brands')
             ->assertJsonStructure(['stats' => ['chats', 'open', 'taken_over', 'won', 'unanswered'], 'team' => [['id', 'name', 'kind', 'presence']]]);
     }
+
+    public function test_a_chat_won_after_midnight_karachi_time_shows_in_todays_stats(): void
+    {
+        // 00:30 in Karachi = 19:30 UTC the day before: the case that used to be missed.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-29 00:30', 'Asia/Karachi'));
+        $this->asAdmin();
+        $before = $this->getJson('/api/home')->assertOk()->json('stats.won');
+
+        $c = \App\Models\Conversation::where('status', 'open')->firstOrFail();
+        $c->update(['created_at' => now()->subMinutes(10)]);
+        $this->postJson("/api/conversations/{$c->id}/close", ['outcome' => 'won', 'amount' => 49900])->assertOk();
+
+        $home = $this->getJson('/api/home')->assertOk();
+        $this->assertSame($before + 1, $home->json('stats.won'));
+        $this->assertNotEmpty($home->json('stats.revenue'));
+        $this->assertSame($before + 1, $this->getJson('/api/monitor?range=today')->assertOk()->json('stats.won'));
+    }
 }
