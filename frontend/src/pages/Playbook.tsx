@@ -26,6 +26,8 @@ const errorText = (e: unknown) => {
   return Object.values(err.errors ?? {})[0]?.[0] ?? err.message;
 };
 
+const SHOW_TRAINING = false;
+
 export default function Playbook() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -105,7 +107,8 @@ export default function Playbook() {
       <ErrorBar message={error ?? err} />
       {msg && <div className="ok-bar" style={{ margin: '8px 30px 0' }} role="status">{msg}</div>}
 
-      {isAdmin && s && (
+      {/* Training tools hidden for now: set SHOW_TRAINING to true to bring them back. */}
+      {SHOW_TRAINING && isAdmin && s && (
         <Section title={`Train ${name}`}>
           {!s.ai_ready && <p className="tone-warn" style={{ marginTop: 0 }}>Chat reading is off until the Anthropic API key is added (GitHub repo secret <code>ANTHROPIC_API_KEY</code>).</p>}
           <div className="pb-steps">
