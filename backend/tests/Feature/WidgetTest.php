@@ -332,7 +332,8 @@ class WidgetTest extends ApiTestCase
         $this->assertSame('May I know your name, by the way?', $last());
 
         $say('Ann. how much does it cost?');
-        $this->assertStringContainsString('contact number', $last(), 'asked when price comes up');
+        $this->assertStringContainsString('today\'s price', $last(), 'a quick question before the price, like the reps');
+        $this->assertStringNotContainsString('$299', $last());
     }
 
     public function test_agent_never_claims_to_have_sent_a_payment_link(): void

@@ -355,6 +355,11 @@ class SalesAgent
             return null;
         }
 
+        // One question at a time: if the reply already asks something, wait (except right after sharing prices).
+        if (str_contains($reply, '?') && ! preg_match('/\$\s?\d/', $reply)) {
+            return null;
+        }
+
         // Name: once they've said what they need (2nd visitor message), unless the reply already asks a question.
         if (! $v->name && $turns >= 2 && $count($askedName) < 2 && ! str_contains($reply, '?')) {
             return 'May I know your name, by the way?';
@@ -489,9 +494,10 @@ class SalesAgent
      */
     private function ensurePrice(Conversation $c, array $bubbles, ?array $handoff): array
     {
-        if ($handoff || preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles))) {
+        if ($handoff) {
             return $bubbles;
         }
+        $replyHasPrice = (bool) preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles));
         $priceRe = '/\b(price|prices|pricing|cost|costs|how much|quote|charges?|fees?|rates?|packages?|plans?)\b/';
         $visitor = $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->pluck('body')->map(fn ($b) => strtolower($b));
         $asks = $visitor->filter(fn ($b) => preg_match($priceRe, $b))->count();
@@ -509,9 +515,41 @@ class SalesAgent
         $v = $c->visitor->fresh();
         $refused = preg_match('/\b(no thanks|rather not|prefer not|don\'?t want to (share|give)|not comfortable|junk calls|too many calls|just (tell|give|send) me|just the price)\b/', (string) $visitor->first());
         $gaveDetails = $v->email || $v->phone;
-        $mayWait = $turnsSince <= 1 && $asks === 1 && ! $refused && ! $gaveDetails && str_contains(implode(' ', $bubbles), '?');
-        if ($mayWait) {
+        // First price question: like the reps, ask one quick question before quoting (no numbers yet).
+        if ($turnsSince === 0 && $asks === 1 && ! $refused && ! $gaveDetails) {
+            $kept = [];
+            foreach ($bubbles as $b) {
+                $sentences = preg_split('/(?<=[.!?])\s+|\n+/', trim($b)) ?: [$b];
+                $left = trim(implode(' ', array_filter($sentences, fn ($x) => ! preg_match('/(?:\$|£)\s?\d|\bstart(s|ing)? (at|from)\b/i', $x))));
+                if ($left !== '') {
+                    $kept[] = $left;
+                }
+            }
+            if (! str_contains(implode(' ', $kept), '?')) {
+                $kept[] = $c->brand->category->slug === 'ebook'
+                    ? 'Sure! How many pages is your book roughly, so I can quote you today\'s price?'
+                    : 'Sure! How many pages do you need roughly, so I can quote you today\'s price?';
+            }
+
+            return array_slice($kept, -2);
+        }
+        if ($replyHasPrice) {
             return $bubbles;
+        }
+        $contactRe = '/email|contact number|phone number|your number/i';
+        $mayWait = $turnsSince <= 1 && $asks === 1 && ! $refused && ! $gaveDetails;
+        if ($mayWait && ! preg_match($contactRe, $team)) {
+            // 2nd reply: the discount sign-up. Keep the reply's comments, the sign-up ask is added after.
+            if (preg_match($contactRe, implode(' ', $bubbles))) {
+                return $bubbles;
+            }
+            $kept = array_values(array_filter(array_map(function ($b) {
+                $sentences = preg_split('/(?<=[.!?])\s+|\n+/', trim($b)) ?: [$b];
+
+                return trim(implode(' ', array_filter($sentences, fn ($x) => ! str_contains($x, '?'))));
+            }, $bubbles)));
+
+            return $kept ?: ['Got it!'];
         }
         $lines = self::planLines($c->brand);
         if ($lines === '') {
