@@ -520,4 +520,14 @@ class WidgetTest extends ApiTestCase
         $this->assertContains('Happy Tuesday promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2026-12-29')));
         $this->assertContains('New Year promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2026-12-29')));
     }
+
+    public function test_new_book_brands_get_the_reps_ladder_and_promo(): void
+    {
+        $admin = \App\Models\User::where('role', 'admin')->firstOrFail();
+        $this->actingAs($admin, 'sanctum')->postJson('/api/brands', ['name' => 'Book Writers League', 'url' => 'https://bookwritersleague.example', 'category' => 'ebook', 'region' => 'AU'])->assertCreated();
+        $b = Brand::where('name', 'Book Writers League')->firstOrFail();
+        $this->assertStringContainsString('instead of', SalesAgent::planLines($b));
+        $this->assertSame(50, (int) $b->profile['promo_slots']);
+        $this->assertContains('Australia Day promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2027-01-24'), 'AU'));
+    }
 }

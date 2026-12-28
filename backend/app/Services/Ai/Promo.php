@@ -45,22 +45,30 @@ class Promo
 
         $name = trim((string) ($p['promo_name'] ?? '')) ?: null;
 
-        return new self($name, self::themes($now), $slots, $booked, $ends, (bool) $setEnd);
+        return new self($name, self::themes($now, $brand->region->code), $slots, $booked, $ends, (bool) $setEnd);
     }
 
     /** Promo names the reps use for this day: the day, the season's holiday, month-end. */
-    public static function themes(Carbon $d): array
+    public static function themes(Carbon $d, string $region = 'US'): array
     {
         $md = (int) $d->format('md');
         $t = ["Happy {$d->format('l')} promotion"];
-        $seasons = [
-            [1226, 1231, 'New Year promotion'], [101, 110, 'New Year promotion'],
-            [201, 214, 'Valentine\'s promotion'], [301, 317, 'St. Patrick\'s Day promotion'],
-            [515, 531, 'Memorial Day promotion'], [620, 703, 'Pre-Independence promotion'], [704, 715, 'Independence Day promotion'],
-            [825, 907, 'Labor Day promotion'], [1001, 1014, 'Columbus Day promotion'], [1015, 1031, 'Halloween promotion'],
-            [1101, 1126, 'Pre-Black Friday promotion'], [1127, 1203, 'Black Friday promotion'], [1204, 1215, 'Post-Black Friday promotion'],
-            [1201, 1225, 'Christmas promotion'],
-        ];
+        $seasons = match ($region) {
+            'UK' => [
+                [1226, 1231, 'Boxing Day promotion'], [1226, 1231, 'New Year promotion'], [101, 110, 'New Year promotion'],
+                [201, 214, 'Valentine\'s promotion'], [301, 317, 'St. Patrick\'s Day promotion'],
+                [520, 531, 'Bank Holiday promotion'], [601, 620, 'Summer promotion'], [820, 831, 'Bank Holiday promotion'],
+                [1015, 1031, 'Halloween promotion'], [1101, 1105, 'Bonfire Night promotion'], [1106, 1126, 'Pre-Black Friday promotion'],
+                [1127, 1203, 'Black Friday promotion'], [1201, 1225, 'Christmas promotion'],
+            ],
+            'AU' => [
+                [1226, 1231, 'Boxing Day promotion'], [1226, 1231, 'New Year promotion'], [101, 110, 'New Year promotion'],
+                [118, 126, 'Australia Day promotion'], [201, 214, 'Valentine\'s promotion'], [615, 630, 'End of Financial Year promotion'],
+                [901, 907, 'Father\'s Day promotion'], [1015, 1031, 'Halloween promotion'], [1101, 1126, 'Pre-Black Friday promotion'],
+                [1127, 1203, 'Black Friday promotion'], [1201, 1225, 'Pre-Christmas promotion'],
+            ],
+            default => self::US,
+        };
         foreach ($seasons as [$from, $to, $name]) {
             if ($md >= $from && $md <= $to) {
                 $t[] = $name;
@@ -72,6 +80,15 @@ class Promo
 
         return array_values(array_unique($t));
     }
+
+    private const US = [
+            [1226, 1231, 'New Year promotion'], [101, 110, 'New Year promotion'],
+            [201, 214, 'Valentine\'s promotion'], [301, 317, 'St. Patrick\'s Day promotion'],
+            [515, 531, 'Memorial Day promotion'], [620, 703, 'Pre-Independence promotion'], [704, 715, 'Independence Day promotion'],
+            [825, 907, 'Labor Day promotion'], [1001, 1014, 'Columbus Day promotion'], [1015, 1031, 'Halloween promotion'],
+            [1101, 1126, 'Pre-Black Friday promotion'], [1127, 1203, 'Black Friday promotion'], [1204, 1215, 'Post-Black Friday promotion'],
+            [1201, 1225, 'Christmas promotion'],
+    ];
 
     public function left(): ?int
     {

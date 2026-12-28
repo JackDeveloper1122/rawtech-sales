@@ -382,7 +382,7 @@ class SalesAgent
 
         return match (true) {
             ! $v->email && ! $v->phone && $thinking => 'Before you go, may I have your email and contact number so I can send today\'s pricing over?',
-            ! $v->email && ! $v->phone && $asksSoFar === 0 && $priceTalk && ! preg_match('/\$\s?\d/', $reply) => 'May I have your '.($v->name ? '' : 'name, ').'contact number and email so I can apply today\'s discount and share the plans?',
+            ! $v->email && ! $v->phone && $asksSoFar === 0 && $priceTalk && ! preg_match('/\$\s?\d/', $reply) && $c->brand->category->slug === 'ebook' => 'May I have your '.($v->name ? '' : 'name, ').'contact number and email so I can apply today\'s discount and share the plans?',
             ! $v->email && ! $v->phone && $asksSoFar === 0 => 'May I have your contact number and email, just in case we get disconnected?',
             ! $v->email && ! $v->phone => 'May I have your contact number and email so I can lock today\'s pricing for you?',
             ! $v->email => 'May I have your email as well, so I can send today\'s pricing over in writing?',
@@ -497,6 +497,9 @@ class SalesAgent
         if ($handoff) {
             return $bubbles;
         }
+        if ($c->brand->category->slug !== 'ebook') {
+            return $this->ensurePriceSimple($c, $bubbles);
+        }
         $replyHasPrice = (bool) preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles));
         $priceRe = '/\b(price|prices|pricing|cost|costs|how much|quote|charges?|fees?|rates?|packages?|plans?)\b/';
         $visitor = $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->pluck('body')->map(fn ($b) => strtolower($b));
@@ -563,6 +566,23 @@ class SalesAgent
         };
 
         return [$intro."\n".$lines, 'Let me know which plan you\'re leaning towards so I can share the features?'];
+    }
+
+    /** Website brands: a price question always gets a number; if the reply dodged it, lead with the starting price. */
+    private function ensurePriceSimple(Conversation $c, array $bubbles): array
+    {
+        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
+        if (! preg_match('/\b(price|pricing|cost|costs|how much|quote|charges?|fees?|rates?)\b/', $lastVisitor) || preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles))) {
+            return $bubbles;
+        }
+        $plans = $c->brand->plans()->orderBy('price')->get();
+        if ($plans->isEmpty()) {
+            return $bubbles;
+        }
+        $region = $c->brand->region;
+        $line = 'Our packages start at '.$region->money($plans->first()->price).' and go up to '.$region->money($plans->max('price')).' depending on what you need.';
+
+        return count($bubbles) >= 2 ? [$line, $bubbles[0]."\n".$bubbles[1]] : [$line, ...$bubbles];
     }
 
     /** The model sometimes asks too soon; remove name/contact asks that come before their moment. */
@@ -816,6 +836,15 @@ class SalesAgent
         $promo = Promo::for($brand)->prompt();
         $planLines = self::planLines($brand);
         $isBook = $brand->category->slug === 'ebook';
+        $priceStep = $isBook ? <<<STEP
+4. When they ask about price, do it the way the reps do (never just drop a number straight away):
+   a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
+   b. Then mention today's promotion and use it as the reason for their details, e.g. "We're running our Happy Tuesday promotion today. May I have your name, contact number and email so I can apply the discount and share the plans?" Ask only for what's still missing.
+   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: share the plans in this exact format (one per line), then ask which one they're leaning towards so you can share its features:
+{$planLines}
+   d. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
+   e. Use the promotion to keep them moving: it ends soon and the price goes back to regular, and mention the real slot count if there is one (see PROMOTION). Offer to "lock the deal" today with a deposit and send the manuscript later.
+STEP : '4. When they ask about price: share the plans with prices, then ask which plan they\'re leaning towards so you can share its features. When they ask what a plan includes, send that plan\'s features as a short list (one item per line, starting with "- ").';
         $discovery = $isBook
             ? 'Is the manuscript ready? Genre? Roughly how many pages or words? Are illustrations (for children\'s books) and the cover ready? Is this their first book, or have they published before? What do they want most (publishing, more platforms, marketing, printing)?'
             : 'What is the business? New site or redesign? Do they have a current site? How many pages and what features (store, booking, forms)? Do they have a logo and content? Timeline?';
@@ -846,13 +875,7 @@ HOW THE TEAM'S BEST REPS SELL (follow this flow)
 2. When they ask for more info or what you offer: explain the process as a short list, then ask "Does the process make sense to you?"
 {$process}
 3. Reassure where it fits: a dedicated project manager works alongside them on every step, and they keep full creative control, 100% rights and royalties.
-4. When they ask about price, do it the way the reps do (never just drop a number straight away):
-   a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
-   b. Then mention today's promotion and use it as the reason for their details, e.g. "We're running our Happy Tuesday promotion today. May I have your name, contact number and email so I can apply the discount and share the plans?" Ask only for what's still missing.
-   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: share the plans in this exact format (one per line), then ask which one they're leaning towards so you can share its features:
-{$planLines}
-   d. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
-   e. Use the promotion to keep them moving: it ends soon and the price goes back to regular, and mention the real slot count if there is one (see PROMOTION). Offer to "lock the deal" today with a deposit and send the manuscript later.
+{$priceStep}
 5. Help them choose: the more platforms, the wider the reach. They can also start with a smaller plan and upgrade later once the book gains traction.
 6. If they hesitate or want to think after seeing the prices, do what the reps do first (one short reply): remind them the promotion ends soon and the price goes back to regular after that, mention the real slot count if there is one, and offer to "lock the deal" today with a small deposit so they keep this price and can send the manuscript whenever it's ready. If they still want time, want to think, or want to talk to someone: offer a quick call with your senior consultant and ask what time suits them in their time zone. Offer to email the plans too. Once they give a time, confirm it back ("Perfect, our senior consultant will call you after 4pm your time") and set handoff reason "callback" with the time, their time zone and the plan they liked in handoff.note.
 7. When they're ready, close (see PRICING).

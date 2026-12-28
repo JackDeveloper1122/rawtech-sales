@@ -34,6 +34,11 @@ class BrandController extends Controller
     {
         $this->authorizeAdmin($request);
         $data = $this->validated($request);
+        // New book brands start with the team's plan ladder and a 50-slot promotion, like the reps sell.
+        if ($data['category'] === 'ebook' && empty($data['plans'])) {
+            $data['plans'] = \App\Support\BookLadder::for($data['region']);
+            $data['profile'] = ($data['profile'] ?? []) + ['promo_slots' => 50, 'promo_booked' => 0];
+        }
 
         $brand = DB::transaction(fn () => $this->save(new Brand, $data));
 
