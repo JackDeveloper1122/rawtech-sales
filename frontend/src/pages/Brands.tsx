@@ -182,12 +182,12 @@ const FACTS: { key: string; label: string; hint: string }[] = [
   { key: 'policies', label: 'Policies', hint: 'Guarantees, refunds, deposits, timelines. Leave out anything you don\'t actually offer.' },
   { key: 'process', label: 'Your process', hint: 'The step-by-step process the agent explains, one step per line starting with "- ". Leave empty for the standard one.' },
   { key: 'addons', label: 'Add-on prices', hint: 'Extra services Emily can add to a custom package, one per line. e.g. "Illustrations: $25 per page", "Manuscript typing: $2 per page", "Audiobook: from $499".' },
-  { key: 'promo', label: 'Current promotion', hint: 'Only a real promotion. Leave empty for none: the agent never invents discounts.' },
+  { key: 'promo', label: 'Promotion notes', hint: 'Anything extra Emily may say about the promotion (e.g. deposit to lock the deal). Optional.' },
   { key: 'faqs', label: 'FAQs', hint: 'Common questions and answers.' },
   { key: 'greeting', label: 'Greeting', hint: 'First message in the chat. Leave empty for the default.' },
 ];
 
-interface EditPlan { name: string; price: string; floor: string; features: string }
+interface EditPlan { name: string; price: string; regular: string; floor: string; features: string }
 
 const toMoney = (minor: number | null | undefined) => (minor == null ? '' : String(minor / 100));
 const toMinor = (v: string) => (v.trim() === '' ? null : Math.round(parseFloat(v) * 100));
@@ -213,7 +213,7 @@ function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <span>Agent</span><span>{data.agent ?? '-'}</span>
             <span>Status</span><span>{statusLabel[data.status]}</span>
             <span>Plans</span>
-            <span>{data.plans?.length ? data.plans.map((p) => `${p.name} ${p.price_text}${p.floor != null && p.floor < p.price ? ` (lowest ${p.floor_text})` : ''}`).join(' · ') : 'None yet'}</span>
+            <span>{data.plans?.length ? data.plans.map((p) => `${p.name} ${p.price_text}${p.regular_text ? ` instead of ${p.regular_text}` : ''}${p.floor != null && p.floor < p.price ? ` (lowest ${p.floor_text})` : ''}`).join(' · ') : 'None yet'}</span>
             <span>Facts for the agent</span>
             <span>{FACTS.filter((f) => String(data.profile?.[f.key] ?? '').trim()).map((f) => f.label).join(', ') || 'None yet'}</span>
             <span />
@@ -246,11 +246,17 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
   const [status, setStatus] = useState(brand.status);
   const [color, setColor] = useState(String(brand.profile?.color ?? '#1B1A8C'));
   const [plans, setPlans] = useState<EditPlan[]>(
-    (brand.plans ?? []).map((p) => ({ name: p.name, price: toMoney(p.price), floor: toMoney(p.floor), features: (p.features ?? []).join('; ') })),
+    (brand.plans ?? []).map((p) => ({ name: p.name, price: toMoney(p.price), regular: toMoney(p.regular_price), floor: toMoney(p.floor), features: (p.features ?? []).join('; ') })),
   );
   const [facts, setFacts] = useState<Record<string, string>>(
     Object.fromEntries(FACTS.map((f) => [f.key, String(brand.profile?.[f.key] ?? '')])),
   );
+  const [promo, setPromo] = useState({
+    promo_name: String(brand.profile?.promo_name ?? ''),
+    promo_slots: String(brand.profile?.promo_slots ?? ''),
+    promo_booked: String(brand.profile?.promo_booked ?? ''),
+    promo_ends: String(brand.profile?.promo_ends ?? ''),
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sym = symbol[brand.region];
@@ -265,10 +271,11 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         method: 'PUT',
         body: {
           name: brand.name, url: brand.url, category: brand.category, region: brand.region, status,
-          profile: { ...(brand.profile ?? {}), ...facts, color },
+          profile: { ...(brand.profile ?? {}), ...facts, color, promo_name: promo.promo_name.trim(), promo_slots: promo.promo_slots ? Number(promo.promo_slots) : null, promo_booked: promo.promo_booked ? Number(promo.promo_booked) : 0, promo_ends: promo.promo_ends || null },
           plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({
             name: p.name.trim(),
             price: toMinor(p.price),
+            regular_price: toMinor(p.regular),
             floor: toMinor(p.floor),
             features: p.features.split(';').map((x) => x.trim()).filter(Boolean),
           })),
@@ -299,18 +306,31 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
 
       <div>
         <b>Price ladder</b>
-        <p className="muted" style={{ margin: '4px 0 8px' }}>The agent starts at the normal price and may come down to the lowest price to close. Anything below goes to a rep for approval. Customers never see the lowest price.</p>
-        <div className="plan-edit plan-edit--head"><span>Plan</span><span>Normal {sym}</span><span>Lowest {sym}</span><span>What's included (separate with ;)</span><span /></div>
+        <p className="muted" style={{ margin: '4px 0 8px' }}>Emily quotes today's price "instead of" the regular price, and may come down to the lowest price to close. Anything below goes to a rep for approval. Customers never see the lowest price.</p>
+        <div className="plan-edit plan-edit--head"><span>Plan</span><span>Today {sym}</span><span>Regular {sym}</span><span>Lowest {sym}</span><span>What's included (separate with ;)</span><span /></div>
         {plans.map((p, i) => (
           <div key={i} className="plan-edit" style={{ marginTop: 6 }}>
             <input className="field" aria-label={`Plan ${i + 1} name`} value={p.name} onChange={(e) => setPlan(i, { name: e.target.value })} />
             <input className="field" aria-label={`Plan ${i + 1} normal price`} inputMode="decimal" value={p.price} onChange={money((v) => setPlan(i, { price: v }))} />
+            <input className="field" aria-label={`Plan ${i + 1} regular price`} inputMode="decimal" placeholder="none" value={p.regular} onChange={money((v) => setPlan(i, { regular: v }))} />
             <input className="field" aria-label={`Plan ${i + 1} lowest price`} inputMode="decimal" placeholder="same" value={p.floor} onChange={money((v) => setPlan(i, { floor: v }))} />
             <input className="field" aria-label={`Plan ${i + 1} features`} value={p.features} onChange={(e) => setPlan(i, { features: e.target.value })} />
             <button type="button" className="btn btn--link" onClick={() => setPlans((ps) => ps.filter((_, j) => j !== i))}>Remove</button>
           </div>
         ))}
-        <button type="button" className="btn btn--link" style={{ marginTop: 6 }} onClick={() => setPlans((ps) => [...ps, { name: '', price: '', floor: '', features: '' }])}>+ Add plan</button>
+        <button type="button" className="btn btn--link" style={{ marginTop: 6 }} onClick={() => setPlans((ps) => [...ps, { name: '', price: '', regular: '', floor: '', features: '' }])}>+ Add plan</button>
+      </div>
+
+      <div>
+        <b>Promotion</b>
+        <p className="muted" style={{ margin: '4px 0 8px' }}>Emily pitches today's promotion like the reps do. Slot counts are real: booked = chats marked Won this promotion + the sales you enter below.</p>
+        <div className="promo-edit">
+          <label>Promotion name<input className="field" placeholder="Emily picks (Happy Monday, New Year…)" value={promo.promo_name} onChange={(e) => setPromo((x) => ({ ...x, promo_name: e.target.value }))} /></label>
+          <label>Total slots<input className="field" inputMode="numeric" placeholder="none" value={promo.promo_slots} onChange={(e) => setPromo((x) => ({ ...x, promo_slots: e.target.value.replace(/\D/g, '') }))} /></label>
+          <label>Booked outside chat<input className="field" inputMode="numeric" placeholder="0" value={promo.promo_booked} onChange={(e) => setPromo((x) => ({ ...x, promo_booked: e.target.value.replace(/\D/g, '') }))} /></label>
+          <label>Ends on<input className="field" type="date" value={promo.promo_ends} onChange={(e) => setPromo((x) => ({ ...x, promo_ends: e.target.value }))} /></label>
+        </div>
+        <p className="muted" style={{ margin: '6px 0 0' }}>No end date: the promotion runs to the end of each month and the Won count restarts monthly.</p>
       </div>
 
       <div>

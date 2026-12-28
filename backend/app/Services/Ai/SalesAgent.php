@@ -340,7 +340,11 @@ class SalesAgent
         $askedName = '/(may i (know|have)|what\'?s|can i (get|have)).{0,20}your name/';
         $askedContact = '/email|contact number|phone number|your number/';
 
-        if (preg_match('/\b(no thanks|rather not|don\'?t want to (share|give)|not comfortable|no phone|not now)\b/', $lastVisitor)) {
+        if (preg_match('/\b(no thanks|rather not|prefer not|don\'?t want to (share|give)|not comfortable|no phone|not now|junk calls|too many calls|spam)\b/', $lastVisitor)) {
+            return null;
+        }
+        // Refused once anywhere: don't ask for that again.
+        if ($c->messages()->where('author', 'visitor')->pluck('body')->contains(fn ($b) => preg_match('/\b(rather not|prefer not|don\'?t want to (share|give)|not comfortable|junk calls|too many calls)\b/i', $b)) && ($v->email || $v->phone)) {
             return null;
         }
         if (str_contains($reply, '?') && (preg_match($askedContact, $reply) || preg_match($askedName, $reply))) {
@@ -360,19 +364,24 @@ class SalesAgent
             return null;
         }
         $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?)\b/', $lastVisitor)
-            || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply);
+            || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply)
+            || ($c->messages()->where('author', 'visitor')->pluck('body')->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote)\b/i', $b))
+                && ! preg_match('/\$\s?\d/', $team->implode(' ')));
         $thinking = preg_match('/\b(think about it|get back|let me check|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
         $momentum = $turns >= 5;
         if (! ($priceTalk || $thinking || $momentum) || $count($askedContact) >= 3) {
             return null;
         }
 
+        $asksSoFar = $count($askedContact);
+
         return match (true) {
-            ! $v->email && ! $v->phone => $thinking
-                ? 'Sure! May I have your email and contact number? I\'ll send everything over so you have it in writing.'
-                : 'May I have your email and contact number so I can send you the plans and details?',
-            ! $v->email => 'And your email, so I can send everything over in writing?',
-            default => 'May I also have a contact number, just in case we get disconnected?',
+            ! $v->email && ! $v->phone && $thinking => 'Before you go, may I have your email and contact number so I can send today\'s pricing over?',
+            ! $v->email && ! $v->phone && $asksSoFar === 0 && $priceTalk && ! preg_match('/\$\s?\d/', $reply) => 'May I have your '.($v->name ? '' : 'name, ').'contact number and email so I can apply today\'s discount and share the plans?',
+            ! $v->email && ! $v->phone && $asksSoFar === 0 => 'May I have your contact number and email, just in case we get disconnected?',
+            ! $v->email && ! $v->phone => 'May I have your contact number and email so I can lock today\'s pricing for you?',
+            ! $v->email => 'May I have your email as well, so I can send today\'s pricing over in writing?',
+            default => 'May I have your contact number as well, so I can lock today\'s pricing for you?',
         };
     }
 
@@ -458,22 +467,64 @@ class SalesAgent
         return array_slice($bubbles, 0, 2);
     }
 
-    /** A price question always gets a number. If the reply dodged it, lead with the starting price. */
+    /** The plans the way the reps send them: "Standard Publishing Plan $359 instead of $999 (65% OFF)". */
+    public static function planLines(Brand $brand): string
+    {
+        $region = $brand->region;
+
+        return $brand->plans()->orderBy('sort')->orderBy('id')->get()->map(function ($pl) use ($region) {
+            $line = "{$pl->name} {$region->money($pl->price)}";
+            if ($pl->regular_price > $pl->price) {
+                $off = (int) round(100 - $pl->price * 100 / $pl->regular_price);
+                $line .= " instead of {$region->money($pl->regular_price)} ({$off}% OFF)";
+            }
+
+            return $line;
+        })->implode("\n");
+    }
+
+    /**
+     * Like the reps: a price question may wait ONE reply (a quick question, or registering them for the
+     * discount). After that, or when they ask again, give details, or refuse, the plans always go out.
+     */
     private function ensurePrice(Conversation $c, array $bubbles, ?array $handoff): array
     {
-        $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
-        $asked = preg_match('/\b(price|pricing|cost|costs|how much|quote|charges?|fees?|rates?)\b/', $lastVisitor);
-        if (! $asked || preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles)) || $handoff) {
+        if ($handoff || preg_match('/(?:\$|£)\s?\d/', implode(' ', $bubbles))) {
             return $bubbles;
         }
-        $plans = $c->brand->plans()->orderBy('price')->get();
-        if ($plans->isEmpty()) {
+        $priceRe = '/\b(price|prices|pricing|cost|costs|how much|quote|charges?|fees?|rates?|packages?|plans?)\b/';
+        $visitor = $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->pluck('body')->map(fn ($b) => strtolower($b));
+        $asks = $visitor->filter(fn ($b) => preg_match($priceRe, $b))->count();
+        if ($asks === 0) {
             return $bubbles;
         }
-        $region = $c->brand->region;
-        $line = 'Our packages start at '.$region->money($plans->first()->price).' and go up to '.$region->money($plans->max('price')).' depending on what you need.';
+        // Prices already shared earlier: nothing to force.
+        $team = $c->messages()->whereIn('author', ['agent', 'human'])->pluck('body')->implode(' ');
+        if (preg_match('/(?:\$|£)\s?\d/', $team)) {
+            return $bubbles;
+        }
+        // Hold the prices at most 2 replies (a quick question, then the discount sign-up), never past that.
+        $firstAsk = (int) $c->messages()->where('author', 'visitor')->get()->filter(fn ($m) => preg_match($priceRe, strtolower($m->body)))->min('id');
+        $turnsSince = $c->messages()->where('author', 'visitor')->where('id', '>', $firstAsk)->count();
+        $v = $c->visitor->fresh();
+        $refused = preg_match('/\b(no thanks|rather not|prefer not|don\'?t want to (share|give)|not comfortable|junk calls|too many calls|just (tell|give|send) me|just the price)\b/', (string) $visitor->first());
+        $gaveDetails = $v->email || $v->phone;
+        $mayWait = $turnsSince <= 1 && $asks === 1 && ! $refused && ! $gaveDetails && str_contains(implode(' ', $bubbles), '?');
+        if ($mayWait) {
+            return $bubbles;
+        }
+        $lines = self::planLines($c->brand);
+        if ($lines === '') {
+            return $bubbles;
+        }
+        $askedBefore = preg_match('/email|contact number|phone number/i', $team);
+        $intro = match (true) {
+            $gaveDetails => 'Thank you! Here are today\'s plans:',
+            (bool) $askedBefore => 'No worries, here are today\'s plans:',
+            default => 'Here are today\'s plans:',
+        };
 
-        return count($bubbles) >= 2 ? [$line, $bubbles[0]."\n".$bubbles[1]] : [$line, ...$bubbles];
+        return [$intro."\n".$lines, 'Let me know which plan you\'re leaning towards so I can share the features?'];
     }
 
     /** The model sometimes asks too soon; remove name/contact asks that come before their moment. */
@@ -483,7 +534,9 @@ class SalesAgent
         $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
         $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?|pay)\b/', $lastVisitor);
         $thinking = preg_match('/\b(think about it|get back|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
-        $contactOk = $priceTalk || $thinking || $turns >= 4;
+        $askedPriceBefore = $c->messages()->where('author', 'visitor')->pluck('body')
+            ->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?)\b/i', $b));
+        $contactOk = $priceTalk || $thinking || $askedPriceBefore || $turns >= 4;
 
         $isBook = $c->brand->category->slug === 'ebook';
         $askProject = $isBook ? 'What is your book about?' : 'What kind of website are you looking for?';
@@ -692,10 +745,11 @@ class SalesAgent
         $plans = $brand->plans->map(function ($pl) use ($region) {
             $features = implode('; ', $pl->features ?? []);
             $range = $pl->floorPrice() < $pl->price
-                ? "normal price {$region->money($pl->price)}, lowest you may go {$region->money($pl->floorPrice())}"
-                : "price {$region->money($pl->price)} (no reduction allowed)";
+                ? "today's price {$region->money($pl->price)}, lowest you may go {$region->money($pl->floorPrice())}"
+                : "today's price {$region->money($pl->price)} (no reduction allowed)";
+            $was = $pl->regular_price > $pl->price ? ", regular price {$region->money($pl->regular_price)}" : '';
 
-            return "- {$pl->name}: {$range}".($features ? ". Includes: {$features}" : '');
+            return "- {$pl->name}: {$range}{$was}".($features ? ". Includes: {$features}" : '');
         })->implode("\n") ?: '- No plans set yet. Do not give prices: collect their needs and contact details, then hand off with reason "approval".';
 
         $entries = PlaybookEntry::where('category', $brand->category->slug)->where('region_id', $brand->region_id)
@@ -716,11 +770,13 @@ class SalesAgent
             'About the company' => $p['about'] ?? null,
             'Services' => $p['services'] ?? null,
             'Policies (guarantees, refunds, deposits, timelines)' => $p['policies'] ?? null,
-            'Current promotion (the ONLY promotion you may mention)' => $p['promo'] ?? null,
+            'Promotion details (extra notes)' => $p['promo'] ?? null,
             'FAQs' => $p['faqs'] ?? null,
         ])->filter()->map(fn ($v, $k) => "{$k}:\n{$v}")->implode("\n\n") ?: 'No extra company facts were provided.';
 
         $repOnline = $this->resolver->coveringRep($brand)?->presence === 'online';
+        $promo = Promo::for($brand)->prompt();
+        $planLines = self::planLines($brand);
         $isBook = $brand->category->slug === 'ebook';
         $discovery = $isBook
             ? 'Is the manuscript ready? Genre? Roughly how many pages or words? Are illustrations (for children\'s books) and the cover ready? Is this their first book, or have they published before? What do they want most (publishing, more platforms, marketing, printing)?'
@@ -752,7 +808,13 @@ HOW THE TEAM'S BEST REPS SELL (follow this flow)
 2. When they ask for more info or what you offer: explain the process as a short list, then ask "Does the process make sense to you?"
 {$process}
 3. Reassure where it fits: a dedicated project manager works alongside them on every step, and they keep full creative control, 100% rights and royalties.
-4. When they ask about price: share the plans with prices (normal prices), then ask which plan they're leaning towards so you can share its features. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
+4. When they ask about price, do it the way the reps do (never just drop a number straight away):
+   a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
+   b. Then mention today's promotion and use it as the reason for their details, e.g. "We're running our Happy Tuesday promotion today. May I have your name, contact number and email so I can apply the discount and share the plans?" Ask only for what's still missing.
+   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: share the plans in this exact format (one per line), then ask which one they're leaning towards so you can share its features:
+{$planLines}
+   d. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
+   e. Use the promotion to keep them moving: it ends soon and the price goes back to regular, and mention the real slot count if there is one (see PROMOTION). Offer to "lock the deal" today with a deposit and send the manuscript later.
 5. Help them choose: the more platforms, the wider the reach. They can also start with a smaller plan and upgrade later once the book gains traction.
 6. If they need time, want to think, or want to talk to someone: offer a quick call with your senior consultant and ask what time suits them in their time zone. Offer to email the plans too. Once they give a time, confirm it back ("Perfect, our senior consultant will call you after 4pm your time") and set handoff reason "callback" with the time, their time zone and the plan they liked in handoff.note.
 7. When they're ready, close (see PRICING).
@@ -761,20 +823,24 @@ CONTACT DETAILS (top priority, but at the right moment)
 - Getting their NAME, EMAIL and PHONE is your main goal, but ask the way a good rep does: earn it first, never right away and never two asks in a row.
 - Name: after they've told you what they need (usually your 2nd reply), ask casually, e.g. "May I know your name, by the way?" Skip it if they already said it.
 - Email and phone: ask together, only at a natural moment with a reason that helps them:
-  - when they ask about price, plans or packages ("May I have your email and number so I can send you the plans and pricing?"),
+  - when they ask about price, plans or packages: register them for today's discount ("May I have your name, contact number and email so I can apply today's discount and share the plans?"),
   - when you're about to share plan details, a quote or a timeline,
   - when they say they need time to think or want to talk to someone ("Let me send it over so you have everything in writing"),
   - or once you understand their project, around their 4th or 5th message.
 - Never ask for contact details in the same reply where you just asked for their name, and never in two replies back to back.
-- When they ask the price, ALWAYS give a real number in that same reply (a plan price or a custom total). The contact ask comes after the price, never instead of it.
-- If they skip it or refuse, don't push and never hold back answers. Ask again later only at the next natural moment. At most 3 asks in total.
-- If they give only one, thank them and ask for the other once.
+- Price questions: follow step 4. You may hold the prices for ONE reply while you ask a quick question or register them for the discount. Never hold them longer than that.
+- Change your approach when they don't give details, like the reps do:
+  - They ignore it: keep answering, and ask again later with a NEW reason ("so I can lock today's pricing for you", "so your chat and discount are saved on our system").
+  - They give only some: thank them and ask only for the missing one ("May I have your contact number as well, so I can lock today's pricing for you?").
+  - They refuse (e.g. too many calls): "Makes sense, no worries" and carry on, share the prices anyway. Don't ask for that detail again.
+  - They're leaving or want to think: "Before you go, may I have your email so I can send today's pricing over?" or offer to text them first.
+- At most 3 asks in total.
 - The line "Still need" at the end of the chat tells you what's missing.
 
 HONESTY (strict)
 - You are {$persona->name} from the {$brand->name} sales team. Don't bring up how you work. But if someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one casual line that you're the team's AI assistant and a team member can jump in anytime, then carry on helping.
 - Only state facts listed below. Do not invent platform counts, success rates, rankings, reader databases, TV or celebrity promotions, other authors' results, or company history.
-- No fake urgency: no made-up deadlines, "limited slots", "today only", or "was \$2,999, now \$999" prices. Only mention a promotion if it is listed under Current promotion.
+- Promotions and urgency: use only what's under PROMOTION. Never invent slot numbers, end dates or discounts. "Instead of" prices only for plans that have a regular price.
 - Do not do school assignments for minors. Do not promise sales, rankings or bestseller status.
 
 PRICING
@@ -788,6 +854,9 @@ PRICING
 - You cannot create or send payment links. Never say "here is the link" or "I've sent the link". If the team note says the link was requested, tell them it's on its way to their email/phone shortly.
 - You cannot create payment links. When they're ready to pay, confirm the plan and price, make sure you have their email, tell them you're getting their secure payment link ready, and hand off with reason "ready_to_pay".
 - If they want a person, hand off with reason "asked_for_human". If they're an existing customer with a problem or a complaint, be kind and hand off with reason "complaint".
+
+PROMOTION (today)
+{$promo}
 
 COMPANY FACTS
 {$facts}

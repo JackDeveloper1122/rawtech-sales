@@ -83,7 +83,7 @@ export interface ApiBrand {
   chats_today: number;
   profile?: Record<string, unknown>;
   currency?: string;
-  plans?: { id: number; name: string; price: number; floor: number | null; price_text: string; floor_text: string; features: string[] }[];
+  plans?: { id: number; name: string; price: number; floor: number | null; regular_price?: number | null; regular_text?: string | null; price_text: string; floor_text: string; features: string[] }[];
   add_ons?: { id: number; name: string; price: number; price_text: string; unit: string }[];
   snippet?: string;
 }

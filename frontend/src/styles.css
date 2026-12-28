@@ -168,7 +168,9 @@ button { cursor: pointer; }
 .transcript__msg { padding: 10px 14px; border-bottom: 1px solid #F0F2F5; }
 .transcript__msg--note { background: var(--warn-bg); }
 .transcript__msg--queued { opacity: .55; }
-.plan-edit { display: grid; grid-template-columns: minmax(140px, 1.4fr) 90px 90px minmax(160px, 2fr) auto; gap: 6px; align-items: center; }
+.plan-edit { display: grid; grid-template-columns: minmax(140px, 1.4fr) 90px 90px 90px minmax(160px, 2fr) auto; gap: 6px; align-items: center; }
+.promo-edit { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; }
+.promo-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted, #6b7280); }
 .plan-edit--head { font-size: 12px; color: var(--muted, #6b7280); }
 .facts { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: start; }
 .facts textarea { min-height: 64px; resize: vertical; font: inherit; }

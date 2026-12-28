@@ -11,7 +11,7 @@ class Plan extends Model
 
     protected function casts(): array
     {
-        return ['features' => 'array', 'price' => 'integer', 'floor' => 'integer'];
+        return ['features' => 'array', 'price' => 'integer', 'floor' => 'integer', 'regular_price' => 'integer'];
     }
 
     /** Lowest price the AI may accept; the normal price when no floor is set. */

@@ -332,7 +332,7 @@ class WidgetTest extends ApiTestCase
         $this->assertSame('May I know your name, by the way?', $last());
 
         $say('Ann. how much does it cost?');
-        $this->assertStringContainsString('email and contact number', $last(), 'asked when price comes up');
+        $this->assertStringContainsString('contact number', $last(), 'asked when price comes up');
     }
 
     public function test_agent_never_claims_to_have_sent_a_payment_link(): void
@@ -478,5 +478,44 @@ class WidgetTest extends ApiTestCase
         $offsets = Timing::schedule(['first bubble', 'second one here']);
         $this->assertCount(2, $offsets);
         $this->assertGreaterThan($offsets[0], $offsets[1]);
+    }
+
+    public function test_price_waits_one_reply_for_the_discount_signup_then_plans_go_out(): void
+    {
+        $brand = Brand::where('public_key', self::KEY)->firstOrFail();
+        $brand->plans()->orderBy('sort')->first()->update(['price' => 35900, 'regular_price' => 99900]);
+        $reply = fn (array $r) => ['content' => [['type' => 'text', 'text' => json_encode($r)]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]];
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push($reply(['messages' => ['Sure! Is this for Amazon or do you need printed copies too?']]))
+            ->push($reply(['messages' => ['Got it, we are running a promotion today.']]))]);
+        $token = $this->start();
+        $chat = fn () => Conversation::latest('id')->first();
+        $agent = fn () => $chat()->messages()->where('author', 'agent')->reorder('id', 'desc')->pluck('body')->implode("\n");
+        $say = function (string $text) use ($token) {
+            $this->travel(30)->seconds();
+            $this->w('/messages', ['token' => $token, 'text' => $text]);
+            $this->travel(15)->seconds();
+            $this->w('/poll', ['token' => $token]);
+        };
+
+        $say('how much does it cost to publish?');
+        $this->assertStringNotContainsString('$', $agent(), 'first reply asks a question instead of the price');
+
+        $say('I would rather not share my number, too many junk calls');
+        $this->assertStringContainsString('$359 instead of $999 (64% OFF)', $agent(), 'plans go out after a refusal');
+    }
+
+    public function test_promotion_uses_real_slot_counts(): void
+    {
+        $brand = Brand::where('public_key', self::KEY)->firstOrFail();
+        $brand->update(['profile' => array_merge($brand->profile ?? [], ['promo_slots' => 50, 'promo_booked' => 30])]);
+        $this->start();
+        Conversation::latest('id')->first()->update(['status' => 'won', 'closed_at' => now()]);
+        $promo = \App\Services\Ai\Promo::for($brand->fresh());
+        $this->assertSame(31, $promo->booked);
+        $this->assertSame(19, $promo->left());
+        $this->assertStringContainsString('50 slots, 31 booked, 19 left', $promo->prompt());
+        $this->assertContains('Happy Tuesday promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2026-12-29')));
+        $this->assertContains('New Year promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2026-12-29')));
     }
 }

@@ -99,6 +99,7 @@ class BrandController extends Controller
             'plans' => ['nullable', 'array', 'max:20'],
             'plans.*.name' => ['required', 'string', 'max:80'],
             'plans.*.price' => ['required', 'integer', 'min:0'],
+            'plans.*.regular_price' => ['nullable', 'integer', 'min:0'],
             'plans.*.floor' => ['nullable', 'integer', 'min:0', 'lte:plans.*.price'],
             'plans.*.features' => ['nullable', 'array'],
             'add_ons' => ['nullable', 'array', 'max:30'],
@@ -122,7 +123,7 @@ class BrandController extends Controller
         if (array_key_exists('plans', $data)) {
             $brand->plans()->delete();
             foreach (array_values($data['plans'] ?? []) as $i => $p) {
-                $brand->plans()->create(['name' => $p['name'], 'price' => $p['price'], 'floor' => $p['floor'] ?? null, 'features' => $p['features'] ?? [], 'sort' => $i]);
+                $brand->plans()->create(['name' => $p['name'], 'price' => $p['price'], 'floor' => $p['floor'] ?? null, 'regular_price' => $p['regular_price'] ?? null, 'features' => $p['features'] ?? [], 'sort' => $i]);
             }
         }
         if (array_key_exists('add_ons', $data)) {

@@ -36,7 +36,8 @@ class Present
             $data['profile'] = $b->profile ?? (object) [];
             $data['currency'] = $b->region->currency;
             $data['plans'] = $b->plans->map(fn ($p) => [
-                'id' => $p->id, 'name' => $p->name, 'price' => $p->price, 'floor' => $p->floor,
+                'id' => $p->id, 'name' => $p->name, 'price' => $p->price, 'floor' => $p->floor, 'regular_price' => $p->regular_price,
+                'regular_text' => $p->regular_price ? $b->region->money($p->regular_price) : null,
                 'price_text' => $b->region->money($p->price),
                 'floor_text' => $b->region->money($p->floorPrice()), 'features' => $p->features ?? [],
             ]);
