@@ -10,6 +10,8 @@ use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\VisitorController;
 use Illuminate\Support\Facades\Route;
 
+// Public half of the key that signs chat leads sent to the CRM (nothing secret).
+Route::get('/crm-key', fn () => response(\App\Services\CrmLead::publicKey(), 200, ['Content-Type' => 'text/plain']))->middleware('throttle:30,1');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {

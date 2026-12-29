@@ -10,6 +10,16 @@ class Visitor extends Model
 {
     protected $guarded = [];
 
+    protected static function booted(): void
+    {
+        // Email or phone given or changed: create/update the lead in the CRM.
+        static::saved(function (Visitor $v) {
+            if (($v->email || $v->phone) && $v->wasChanged(['name', 'email', 'phone']) || ($v->wasRecentlyCreated && ($v->email || $v->phone))) {
+                \App\Services\CrmLead::sync($v);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

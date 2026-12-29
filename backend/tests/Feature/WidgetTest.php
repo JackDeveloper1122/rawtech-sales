@@ -554,4 +554,33 @@ class WidgetTest extends ApiTestCase
         $brand->update(['profile' => array_merge($brand->profile ?? [], ['promo_coupon' => 'bpm-60'])]);
         $this->assertSame('BPM60', \App\Services\Ai\Promo::for($brand->fresh())->coupon('New Year promotion'));
     }
+
+    public function test_chat_leads_go_to_the_crm_signed_and_updated_not_duplicated(): void
+    {
+        $this->withoutDefer();
+        config(['services.crm.url' => 'https://crm.test/api/chat-lead']);
+        Http::fake(['crm.test/*' => Http::response(['status' => 'stored', 'lead_id' => 7]), 'api.anthropic.com/*' => Http::response(['content' => [['type' => 'text', 'text' => '{"messages":["Thanks!"]}']], 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]])]);
+        $token = $this->start();
+
+        $this->w('/messages', ['token' => $token, 'text' => 'hi im Sarah, my manuscript is finished'])->assertOk();
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'crm.test'));
+
+        $this->travel(30)->seconds();
+        $this->w('/messages', ['token' => $token, 'text' => 'sure, sarah.crm@example.com'])->assertOk();
+        $this->travel(30)->seconds();
+        $this->w('/messages', ['token' => $token, 'text' => 'and my number is +1 212 555 0199'])->assertOk();
+
+        $sent = Http::recorded(fn ($r) => str_contains($r->url(), 'crm.test'));
+        $this->assertCount(2, $sent);
+        $refs = $sent->map(fn ($p) => $p[0]['chat_ref'])->unique();
+        $this->assertCount(1, $refs, 'same lead updated, not a new one');
+        [$req] = $sent->last();
+        $this->assertSame('sarah.crm@example.com', $req['email']);
+        $this->assertNotEmpty($req['phone']);
+        $this->assertSame(Brand::where('public_key', self::KEY)->value('name'), $req['brand_name']);
+        $pub = base64_decode(\App\Services\CrmLead::publicKey());
+        $msg = $req->header('X-Timestamp')[0]."\n/api/chat-lead\n".$req->body();
+        $this->assertTrue(sodium_crypto_sign_verify_detached(base64_decode($req->header('X-Signature')[0]), $msg, $pub));
+        $this->get('/api/crm-key')->assertOk()->assertSee(\App\Services\CrmLead::publicKey());
+    }
 }

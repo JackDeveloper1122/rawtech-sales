@@ -64,4 +64,9 @@ return [
         ],
     ],
 
+    // Chat leads go to the CRM (digital-payutility.com). Empty turns it off.
+    'crm' => [
+        'url' => env('CRM_LEAD_URL', 'https://digital-payutility.com/api/chat-lead'),
+    ],
+
 ];
