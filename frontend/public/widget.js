@@ -204,15 +204,37 @@
   function welcome() {
     var c = state.cfg, all = [c.greeting, c.greeting2].filter(Boolean);
     var n = sess('welcomed') ? all.length : (state.welcomeShown || 0);
+    if (sess('welcomed')) { all = all.concat((c.idle || []).slice(0, idleShown())); n = all.length; }
     return all.slice(0, n).map(function (t, i) { return { id: 'greet' + i, from: 'agent', name: c.agent, text: t, at: state.welcomeAt || new Date().toISOString() }; });
   }
 
+  function idleShown() { return parseInt(sess('idle') || '0', 10) || 0; }
+
+  /** Visitor quiet after the welcome: a follow-up at 60s, another 2 minutes later, then stop. */
+  function idleLater() {
+    clearTimeout(state.idleTimer);
+    var lines = state.cfg.idle || [], n = idleShown();
+    if (state.messages.length || n >= lines.length) return;
+    state.idleTimer = setTimeout(function () {
+      if (state.messages.length || document.hidden) { if (document.hidden && !state.messages.length) idleLater(); return; }
+      state.typing = true; state.welcoming = true; render();
+      setTimeout(function () {
+        state.typing = false; state.welcoming = false;
+        if (state.messages.length) { render(); return; }
+        sess('idle', String(n + 1)); state.forceScroll = true; render();
+        if (!state.open) setUnread(state.unread + 1);
+        idleLater();
+      }, 1800);
+    }, n === 0 ? 60000 : 120000);
+  }
+
   function playWelcome() {
+    if (sess('welcomed')) { idleLater(); }
     if (sess('welcomed') || state.messages.length || state.welcoming) return;
     state.welcoming = true; state.welcomeAt = new Date().toISOString();
     var total = [state.cfg.greeting, state.cfg.greeting2].filter(Boolean).length, i = 0;
     (function next() {
-      if (state.messages.length || i >= total) { state.typing = false; state.welcoming = false; sess('welcomed', '1'); render(); return; }
+      if (state.messages.length || i >= total) { state.typing = false; state.welcoming = false; sess('welcomed', '1'); render(); idleLater(); return; }
       state.typing = true; render();
       setTimeout(function () { state.typing = false; i++; state.welcomeShown = i; state.forceScroll = true; render(); setTimeout(next, 700); }, i === 0 ? 1200 : 1800);
     })();
@@ -322,7 +344,8 @@
     el.input.value = '';
     state.messages.push({ id: 'tmp' + Date.now(), from: 'me', text: text, at: new Date().toISOString(), pending: true });
     state.forceScroll = true; render(); showError('');
-    call('/messages', { token: state.token, text: text, after: state.lastId })
+    clearTimeout(state.idleTimer);
+    call('/messages', { token: state.token, text: text, after: state.lastId, idle_shown: idleShown() })
       .then(function (d) { merge(d.messages); state.typing = !!d.typing; render(); })
       .catch(function (e) {
         state.messages = state.messages.filter(function (m) { return !(m.pending && m.text === text); });

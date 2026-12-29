@@ -88,9 +88,12 @@ class WidgetController extends Controller
             ]);
             // The greeting the visitor saw becomes the first line of the transcript.
             $set = $this->settings($brand);
-            $chat->messages()->create(['author' => 'agent', 'body' => $set['greeting'], 'sent_at' => now()->subSeconds(2)]);
-            if ($set['greeting2']) {
-                $chat->messages()->create(['author' => 'agent', 'body' => $set['greeting2'], 'sent_at' => now()->subSecond()]);
+            // Plus any follow-ups the widget showed while the visitor was quiet (fixed lines, never free text).
+            $lines = array_filter([$set['greeting'], $set['greeting2']]);
+            $shown = max(0, min(count($set['idle']), (int) ($in['idle_shown'] ?? 0)));
+            $lines = [...$lines, ...array_slice($set['idle'], 0, $shown)];
+            foreach (array_values($lines) as $i => $line) {
+                $chat->messages()->create(['author' => 'agent', 'body' => $line, 'sent_at' => now()->subSeconds(count($lines) - $i)]);
             }
         }
         abort_if($chat->messages()->where('author', 'visitor')->count() >= 200, 429, 'This chat is very long. Please email us.');
@@ -302,6 +305,31 @@ class WidgetController extends Controller
         }
     }
 
+    /**
+     * What Emily says if the visitor doesn't answer the welcome: no apologies, keep them interested
+     * with today's promotion, then offer to register them for the discount. Shown at 60s and +2 min.
+     */
+    private function idleLines(Brand $brand): array
+    {
+        if ($brand->category->slug !== 'ebook') {
+            return [
+                'Are you still there? Happy to share a few ideas for your website and what it would cost.',
+                'No rush at all. If you share your name, email and phone number, I can send the details over.',
+            ];
+        }
+        $promo = \App\Services\Ai\Promo::for($brand);
+        $themes = $promo->themes;
+        $name = $promo->fixedName ?: (count($themes) > 1 ? $themes[1] : $themes[0]);
+        $off = (int) $brand->plans->filter(fn ($p) => $p->regular_price > $p->price)
+            ->map(fn ($p) => (int) round(100 - $p->price * 100 / $p->regular_price))->max();
+        $deal = $off ? ", with up to {$off}% off publishing" : '';
+
+        return [
+            "Are you still there? We're running our {$name} today{$deal}. Happy to tell you more.",
+            'No rush at all. If you share your name, email and phone number, I can register you for today\'s discount and send the details over.',
+        ];
+    }
+
     private function settings(Brand $brand): array
     {
         $persona = $this->resolver->persona($brand);
@@ -323,6 +351,7 @@ class WidgetController extends Controller
             'bar_title' => $p['bar_title'] ?? 'Senior Consultant',
             'bar_subtitle' => $p['bar_subtitle'] ?? 'Customer Support',
             'placeholder' => 'Type a message here...',
+            'idle' => $this->idleLines($brand),
         ];
     }
 

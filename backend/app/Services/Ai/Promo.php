@@ -100,7 +100,7 @@ class Promo
     {
         $name = $this->fixedName
             ? "Use this promotion name: \"{$this->fixedName}\"."
-            : 'Pick the promotion name that fits today, like the reps do: '.implode(', ', array_map(fn ($x) => "\"{$x}\"", $this->themes)).'. Keep the same name for the whole chat.';
+            : 'Pick the promotion name that fits today, like the reps do: '.implode(', ', array_map(fn ($x) => "\"{$x}\"", $this->themes)).'. If the chat already named a promotion, keep that one. Keep the same name for the whole chat.';
         $end = $this->setEnd
             ? "It ends on {$this->ends->format('l, F j')}. After that the prices go back to regular."
             : "It runs until the end of the month ({$this->ends->format('F j')}). After that the prices go back to regular.";

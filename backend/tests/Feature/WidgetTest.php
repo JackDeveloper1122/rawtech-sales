@@ -531,4 +531,17 @@ class WidgetTest extends ApiTestCase
         $this->assertSame(50, (int) $b->profile['promo_slots']);
         $this->assertContains('Australia Day promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2027-01-24'), 'AU'));
     }
+
+    public function test_quiet_visitor_follow_ups_are_saved_with_the_first_message(): void
+    {
+        $token = $this->start();
+        $cfg = $this->w('/session', ['token' => $token])->assertOk();
+        $this->assertCount(2, $cfg->json('idle'));
+        $this->assertStringStartsWith('Are you still there?', $cfg->json('idle.0'));
+        $this->assertStringNotContainsStringIgnoringCase('sorry', implode(' ', $cfg->json('idle')));
+
+        $sent = $this->w('/messages', ['token' => $token, 'text' => 'hi', 'idle_shown' => 1])->assertOk();
+        $this->assertSame($cfg->json('idle.0'), $sent->json('messages.2.text'));
+        $this->assertSame('me', $sent->json('messages.3.from'));
+    }
 }

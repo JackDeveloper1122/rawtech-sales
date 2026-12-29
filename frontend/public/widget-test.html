@@ -50,7 +50,7 @@
       var q = new URLSearchParams(location.search);
       var brand = q.get('brand');
       function forget() {
-        ['token', 'open', 'teased', 'welcomed'].forEach(function (k) {
+        ['token', 'open', 'teased', 'welcomed', 'idle'].forEach(function (k) {
           try { localStorage.removeItem('rtchat_' + brand + k); sessionStorage.removeItem('rtchat_' + brand + k); } catch (e) {}
         });
       }
