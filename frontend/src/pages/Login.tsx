@@ -41,7 +41,7 @@ export default function Login() {
 
       <main className="login__main">
         <form className="login__form" onSubmit={submit} noValidate>
-          <img src={logoMark} alt="" className="login__logo-sm" />
+          <img src="/favicon.svg" alt="" className="login__logo-sm" />
           <h1>Sign in</h1>
           <p className="login__sub">Use your work email and password.</p>
 
