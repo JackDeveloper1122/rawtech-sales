@@ -52,6 +52,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/settings/ai', [SettingsController::class, 'ai']);
     Route::put('/settings/ai', [SettingsController::class, 'updateAi']);
     Route::post('/settings/ai/test', [SettingsController::class, 'testAi']);
+    Route::get('/settings/crm-test', function (\Illuminate\Http\Request $r) {
+        abort_unless($r->user()->isAdmin(), 403);
+
+        return response()->json(\App\Services\CrmLead::check());
+    });
     Route::get('/settings/geo-test', function (\Illuminate\Http\Request $r) {
         abort_unless($r->user()->isAdmin(), 403);
         $ip = (string) $r->query('ip', '8.8.8.8');

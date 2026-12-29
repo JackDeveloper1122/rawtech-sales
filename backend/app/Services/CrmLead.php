@@ -63,6 +63,30 @@ class CrmLead
         ], fn ($x) => $x !== null && $x !== '');
     }
 
+    /**
+     * Checks the connection without creating a lead: a signed call for a brand that doesn't exist.
+     * The CRM answers 422 unknown_brand only if the signature passed (401 if not).
+     */
+    /** Checks the connection and that each brand exists in the CRM. Creates nothing. */
+    public static function check(): array
+    {
+        $out = [];
+        foreach (\App\Models\Brand::orderBy('name')->get() as $brand) {
+            $body = json_encode(array_filter(['check' => true, 'brand_name' => $brand->name, 'brand_identifier' => $brand->profile['crm_code'] ?? null]));
+            $time = (string) time();
+            $sig = base64_encode(sodium_crypto_sign_detached("{$time}\n".self::PATH."\n{$body}", sodium_crypto_sign_secretkey(self::keys())));
+            try {
+                $r = Http::timeout(15)->acceptJson()->withHeaders(['X-Timestamp' => $time, 'X-Signature' => $sig])
+                    ->withBody($body, 'application/json')->post(config('services.crm.url'));
+                $out[$brand->name] = $r->status() === 200 ? ($r->json('brand_found') ? 'found' : 'not in CRM') : "HTTP {$r->status()} ".mb_substr($r->body(), 0, 120);
+            } catch (\Throwable $e) {
+                $out[$brand->name] = 'error: '.$e->getMessage();
+            }
+        }
+
+        return $out;
+    }
+
     private static function send(?Visitor $v): void
     {
         if (! $v) {
