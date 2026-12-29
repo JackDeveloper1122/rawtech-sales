@@ -583,4 +583,20 @@ class WidgetTest extends ApiTestCase
         $this->assertTrue(sodium_crypto_sign_verify_detached(base64_decode($req->header('X-Signature')[0]), $msg, $pub));
         $this->get('/api/crm-key')->assertOk()->assertSee(\App\Services\CrmLead::publicKey());
     }
+
+    public function test_no_follow_up_once_they_say_they_will_get_back(): void
+    {
+        $this->fakeClaude(['messages' => ['Take your time!']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hi i want to publish my book']);
+        $this->travel(90)->seconds();
+        $this->w('/messages', ['token' => $token, 'text' => "That's good okay, I'll let you know"]);
+        $this->travel(15)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $chat = Conversation::latest('id')->first();
+        $after = $chat->messages()->where('author', 'agent')->count();
+        $this->travel(300)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->assertSame($after, $chat->messages()->where('author', 'agent')->count());
+    }
 }
