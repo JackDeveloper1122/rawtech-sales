@@ -69,20 +69,22 @@
       '.icon{border:0;background:none;color:#fff;width:30px;height:30px;border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
       '.icon:hover{background:rgba(255,255,255,.18)}.icon svg{width:16px;height:16px}' +
       '.agentbar{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.12);position:relative;z-index:1;flex:none}' +
-      '.av{width:34px;height:34px;border-radius:50%;background:#87929d;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex:none}' +
-      '.av svg{width:18px;height:18px}' +
-      '.who b{display:block;font-size:14px;color:#2f3941}.who span{font-size:13px;color:#68737d}' +
-      '.list{flex:1;overflow-y:auto;padding:16px 16px 8px;background:#fff;display:flex;flex-direction:column;gap:3px}' +
-      '.row{display:flex;flex-direction:column;max-width:78%}' +
+      '.av{width:40px;height:40px;border-radius:50%;background:#87929d;color:#fff;display:flex;align-items:center;justify-content:center;flex:none}' +
+      '.av svg{width:22px;height:22px}' +
+      '.who b{display:block;font-size:15px;font-weight:700;color:#2f3941;line-height:1.3}.who span{font-size:14px;color:#68737d;line-height:1.3}' +
+      '.list{flex:1;overflow-y:auto;padding:16px 20px 8px;background:#fff;display:flex;flex-direction:column;gap:6px}' +
+      '.row{display:flex;flex-direction:column;max-width:78%;position:relative}' +
+      '.row.agent{padding-left:40px;max-width:86%}' +
+      '.pav{position:absolute;left:0;bottom:0;width:30px;height:30px;border-radius:50%;background:#87929d;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}.pav svg{width:24px;height:24px;margin-top:6px}' +
       '.row.me{align-self:flex-end;align-items:flex-end}.row.agent{align-self:flex-start}' +
       '.nm{font-size:12px;color:#68737d;margin:8px 2px 3px}' +
-      '.b{padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.42;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}' +
-      '.agent .b{background:#f1f2f3;color:#2f3941;border-bottom-left-radius:4px}' +
-      '.me .b{background:' + color + ';color:#fff;border-bottom-right-radius:4px}' +
+      '.b{padding:9px 13px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}' +
+      '.agent .b{background:#ebeced;color:#2f3941}' +
+      '.me .b{background:' + color + ';color:#fff}' +
       '.me .b a{color:#fff}.agent .b a{color:' + color + '}' +
       '.meta{font-size:11px;color:#87929d;margin:3px 2px 5px}' +
       '.pending .b{opacity:.6}' +
-      '.typing{align-self:flex-start;background:#f1f2f3;border-radius:14px;border-bottom-left-radius:4px;padding:11px 13px;display:flex;gap:4px;margin-top:6px}' +
+      '.typing{align-self:flex-start;margin-left:40px;background:#ebeced;border-radius:14px;padding:11px 13px;display:flex;gap:4px;margin-top:6px}' +
       '.typing i{width:6px;height:6px;border-radius:50%;background:#87929d;animation:dot 1.2s infinite}' +
       '.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}' +
       '@keyframes dot{0%,60%,100%{opacity:.35}30%{opacity:1}}' +
@@ -110,6 +112,8 @@
   var ICON_EXIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg>';
   var ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
   var ICON_MIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>';
+  var ICON_BELL = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 5.2c-3.9 0-7 3.1-7 7v3.3h14v-3.3c0-3.9-3.1-7-7-7zm-1.2-2.2h2.4v1.6h-2.4zM3.5 17h17v1.8h-17z"/></svg>';
+  var ICON_PERSON = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.5" r="4.2"/><path d="M3.8 21c.6-4.3 4-7 8.2-7s7.6 2.7 8.2 7z"/></svg>';
   var ICON_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
 
   function h(tag, cls, html) { var n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; }
@@ -184,17 +188,34 @@
     foot.appendChild(brandName); foot.appendChild(tools);
 
     el.panel.appendChild(head); el.panel.appendChild(bar); el.panel.appendChild(el.list); el.panel.appendChild(el.err); el.panel.appendChild(compose); el.panel.appendChild(foot);
-    root.appendChild(el.panel); root.appendChild(el.teaser); root.appendChild(el.launch);
+    root.appendChild(el.panel); root.appendChild(el.launch);
     document.body.appendChild(host);
   }
 
-  /** The bar always shows the consultant's name and title, with their initial (no icons). */
+  /** Like Zendesk: grey avatar with a bell, "Senior Consultant" over "Customer Support". */
   function renderBar() {
     var c = state.cfg;
-    el.barTitle.textContent = c.agent;
-    el.barSub.textContent = c.title;
-    el.av.textContent = (c.agent || '?').charAt(0);
-    el.av.style.background = c.color;
+    el.barTitle.textContent = c.bar_title || 'Senior Consultant';
+    el.barSub.textContent = c.bar_subtitle || 'Customer Support';
+    if (!el.av.firstChild) el.av.innerHTML = ICON_BELL;
+  }
+
+  /** Before the first message: the two welcome lines, revealed once with typing in between. */
+  function welcome() {
+    var c = state.cfg, all = [c.greeting, c.greeting2].filter(Boolean);
+    var n = sess('welcomed') ? all.length : (state.welcomeShown || 0);
+    return all.slice(0, n).map(function (t, i) { return { id: 'greet' + i, from: 'agent', name: c.agent, text: t, at: state.welcomeAt || new Date().toISOString() }; });
+  }
+
+  function playWelcome() {
+    if (sess('welcomed') || state.messages.length || state.welcoming) return;
+    state.welcoming = true; state.welcomeAt = new Date().toISOString();
+    var total = [state.cfg.greeting, state.cfg.greeting2].filter(Boolean).length, i = 0;
+    (function next() {
+      if (state.messages.length || i >= total) { state.typing = false; state.welcoming = false; sess('welcomed', '1'); render(); return; }
+      state.typing = true; render();
+      setTimeout(function () { state.typing = false; i++; state.welcomeShown = i; state.forceScroll = true; render(); setTimeout(next, 700); }, i === 0 ? 1200 : 1800);
+    })();
   }
 
   function endChat() {
@@ -228,7 +249,7 @@
     var list = el.list;
     var nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     list.innerHTML = '';
-    var msgs = state.messages.length ? state.messages : [{ id: 'greet', from: 'agent', name: state.cfg.agent, text: state.cfg.greeting, at: new Date().toISOString() }];
+    var msgs = state.messages.length ? state.messages : welcome();
     msgs.forEach(function (m, i) {
       var row = h('div', 'row ' + m.from + (m.pending ? ' pending' : ''));
       var prev = msgs[i - 1];
@@ -237,6 +258,9 @@
       }
       var b = h('div', 'b'); linkify(b, noEmoji(m.text)); row.appendChild(b);
       var next = msgs[i + 1];
+      if (m.from === 'agent' && (!next || next.from !== 'agent') && !(state.typing && i === msgs.length - 1)) {
+        row.appendChild(h('div', 'pav', ICON_PERSON));
+      }
       if (!next || next.from !== m.from) {
         var meta = h('div', 'meta'); meta.textContent = m.pending ? 'Sending...' : time(m.at);
         row.appendChild(meta);
@@ -272,15 +296,15 @@
     return fresh;
   }
 
-  function toggle(open) {
+  function toggle(open, auto) {
     state.open = open;
     sess('open', open ? '1' : '0');
     el.panel.classList.toggle('hidden', !open);
     el.launch.classList.toggle('up', open);
     el.launch.classList.toggle('hidden', open);
     if (open) {
-      hideTeaser(true); setUnread(0); state.forceScroll = true; render();
-      setTimeout(function () { try { el.input.focus({ preventScroll: true }); } catch (e) { el.input.focus(); } }, 50);
+      hideTeaser(true); setUnread(0); state.forceScroll = true; render(); playWelcome();
+      if (!auto) setTimeout(function () { try { el.input.focus({ preventScroll: true }); } catch (e) { el.input.focus(); } }, 50);
     }
     schedule(open ? 300 : null);
   }
@@ -317,7 +341,7 @@
         state.failed = 0;
         var fresh = merge(d.messages);
         var wasTyping = state.typing;
-        state.typing = !!d.typing;
+        if (!state.welcoming) state.typing = !!d.typing;
         if (fresh && !state.open) setUnread(state.unread + fresh);
         if (fresh || wasTyping !== state.typing) render();
         showError('');
@@ -362,12 +386,13 @@
         merge(d.messages || []);
         state.typing = !!d.typing;
         render();
-        if (sess('open') === '1' || script.getAttribute('data-open') === 'true') toggle(true);
+        var mobile = window.matchMedia ? window.matchMedia('(max-width: 480px)').matches : window.innerWidth <= 480;
+        if (sess('open') === '1' || script.getAttribute('data-open') === 'true') toggle(true, true);
+        else if (sess('open') === '0') schedule();
+        else if (!mobile) toggle(true, true);
         else {
           schedule();
-          if (!sess('teased') && !state.messages.length) {
-            state.teaserTimer = setTimeout(function () { if (!state.open) el.teaser.classList.remove('hidden'); }, 7000);
-          }
+          state.teaserTimer = setTimeout(function () { if (!state.open && sess('open') !== '0') toggle(true, true); }, 20000);
         }
       })
       .catch(function () { /* brand paused or not allowed on this site: stay invisible */ });

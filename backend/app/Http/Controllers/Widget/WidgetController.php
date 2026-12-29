@@ -87,7 +87,11 @@ class WidgetController extends Controller
                 'owner' => 'agent',
             ]);
             // The greeting the visitor saw becomes the first line of the transcript.
-            $chat->messages()->create(['author' => 'agent', 'body' => $this->settings($brand)['greeting'], 'sent_at' => now()->subSecond()]);
+            $set = $this->settings($brand);
+            $chat->messages()->create(['author' => 'agent', 'body' => $set['greeting'], 'sent_at' => now()->subSeconds(2)]);
+            if ($set['greeting2']) {
+                $chat->messages()->create(['author' => 'agent', 'body' => $set['greeting2'], 'sent_at' => now()->subSecond()]);
+            }
         }
         abort_if($chat->messages()->where('author', 'visitor')->count() >= 200, 429, 'This chat is very long. Please email us.');
 
@@ -311,7 +315,9 @@ class WidgetController extends Controller
             'agent' => $persona->name,
             'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#1B1A8C',
             'greeting' => $greeting,
-            'teaser' => $p['teaser'] ?? $greeting,
+            'greeting2' => $p['greeting2'] ?? ($brand->category->slug === 'ebook'
+                ? "I'm here to help with writing, editing, publishing and marketing. What's your book about?"
+                : "I'm here to help with design, development and SEO. What's your business about?"),
             'title' => $p['agent_title'] ?? ($brand->category->slug === 'ebook' ? 'Senior Book Consultant' : 'Senior Web Consultant'),
             'header' => $p['header'] ?? 'Chat Now',
             'bar_title' => $p['bar_title'] ?? 'Senior Consultant',

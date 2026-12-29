@@ -103,7 +103,8 @@ class WidgetTest extends ApiTestCase
 
         $sent = $this->w('/messages', ['token' => $token, 'text' => 'hi im Sarah, my manuscript is finished and I want to publish it'])->assertOk();
         $this->assertSame('agent', $sent->json('messages.0.from'));   // greeting
-        $this->assertSame('me', $sent->json('messages.1.from'));
+        $this->assertSame('agent', $sent->json('messages.1.from'));   // second welcome message
+        $this->assertSame('me', $sent->json('messages.2.from'));
 
         $chat = Conversation::latest('id')->first();
         $this->assertTrue($chat->reply_due_at->isFuture(), 'reply waits a few seconds, like a person reading');
@@ -114,14 +115,14 @@ class WidgetTest extends ApiTestCase
 
         // After the reading delay the agent answers, but the bubbles appear only after "typing".
         $this->travel(10)->seconds();
-        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.2.id')])->assertOk()
             ->assertJsonPath('typing', true)
             ->assertJsonPath('messages', []);
         Http::assertSentCount(1);
         $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count());
 
         $this->travel(25)->seconds(); // delivered, but not yet 30s of silence (no follow-up)
-        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.1.id')])->assertOk()
+        $poll = $this->w('/poll', ['token' => $token, 'after' => $sent->json('messages.2.id')])->assertOk()
             ->assertJsonPath('typing', false)
             ->assertJsonCount(2, 'messages')
             ->assertJsonPath('messages.0.name', 'Emily');
@@ -249,7 +250,7 @@ class WidgetTest extends ApiTestCase
 
         $chat = Conversation::latest('id')->first();
         $this->assertSame('no_ai', $chat->needs_rep);
-        $this->assertSame(2, $chat->messages()->where('author', 'agent')->count()); // greeting + "getting a colleague"
+        $this->assertSame(3, $chat->messages()->where('author', 'agent')->count()); // 2 greetings + "getting a colleague"
         Http::assertNothingSent();
     }
 
