@@ -599,4 +599,15 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
         $this->assertSame($after, $chat->messages()->where('author', 'agent')->count());
     }
+
+    public function test_next_steps_keeps_the_coupon_sign_up(): void
+    {
+        $this->fakeClaude(['messages' => ['Nice to meet you, Ray.', "Great timing! We're running our New Year promotion right now. May I have your contact number and email so I can register the coupon under your name?"]]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => "I'm Ray. Sounds great, okay what are the next steps?"]);
+        $this->travel(40)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode("\n");
+        $this->assertStringContainsString('register the coupon', $all);
+    }
 }

@@ -367,7 +367,7 @@ class SalesAgent
         }
 
         // Name: once they've said what they need (2nd visitor message), unless the reply already asks a question.
-        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?)\b/', $lastVisitor)
+        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?|next steps?|how do i (start|begin|get started)|get started|sign me up|let\'?s do it|i\'?ll take it|i\'?m ready|ready to (start|go))\b/', $lastVisitor)
             || preg_match('/\$\s?\d|\bplan\b|\bpackage\b/', $reply)
             || ($c->messages()->where('author', 'visitor')->pluck('body')->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote)\b/i', $b))
                 && ! preg_match('/\$\s?\d/', $team->implode(' ')));
@@ -600,7 +600,7 @@ class SalesAgent
     {
         $turns = $c->messages()->where('author', 'visitor')->count();
         $lastVisitor = strtolower((string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body'));
-        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?|pay)\b/', $lastVisitor);
+        $priceTalk = preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?|budget|charges?|fees?|pay|next steps?|how do i (start|begin|get started)|get started|sign me up|let\'?s do it|i\'?ll take it|i\'?m ready|ready to (start|go))\b/', $lastVisitor);
         $thinking = preg_match('/\b(think about it|get back|talk to my|ask my|later|tomorrow|send me|email me)\b/', $lastVisitor);
         $askedPriceBefore = $c->messages()->where('author', 'visitor')->pluck('body')
             ->contains(fn ($b) => preg_match('/\b(price|pricing|cost|how much|quote|plans?|packages?)\b/i', $b));
