@@ -79,8 +79,19 @@ class CrmLead
             if (! $r->successful()) {
                 Log::warning("CRM lead not saved for visitor {$v->id}: HTTP {$r->status()} ".mb_substr($r->body(), 0, 300));
             }
+            self::remember($r->status(), mb_substr($r->body(), 0, 300));
         } catch (\Throwable $e) {
             Log::warning("CRM lead not sent for visitor {$v->id}: ".$e->getMessage());
+            self::remember(0, $e->getMessage());
+        }
+    }
+
+    /** The CRM's last answer, shown to admins (Settings → AI) so problems are visible. */
+    private static function remember(int $status, string $body): void
+    {
+        try {
+            \App\Models\AppSetting::put('crm_last', ['status' => $status, 'body' => $body, 'at' => now()->toIso8601String()]);
+        } catch (\Throwable) {
         }
     }
 

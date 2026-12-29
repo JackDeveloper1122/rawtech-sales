@@ -201,6 +201,7 @@ class SettingsController extends Controller
             'smart_model' => $model->model('smart'),
             'budget' => $budget->summary(),
             'last_error' => AppSetting::get('ai_last_error'),
+            'crm_last' => AppSetting::get('crm_last'),
         ];
     }
 
