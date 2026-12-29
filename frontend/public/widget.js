@@ -93,7 +93,7 @@
       'textarea:focus{border-color:' + color + ';box-shadow:0 0 0 1px ' + color + '}' +
       'textarea::placeholder{color:#87929d}' +
       '.foot{height:42px;padding:0 14px 0 20px;display:flex;align-items:center;justify-content:space-between;flex:none}' +
-      '.foot .brand{font-size:12px;color:#87929d;font-weight:600;letter-spacing:.2px}' +
+      '.foot .brand{font-size:12px;color:#87929d;font-weight:500;letter-spacing:.2px}.foot .brand b{color:#68737d;font-weight:700}' +
       '.tools{display:flex;gap:4px;position:relative}' +
       '.tool{border:0;background:none;color:#68737d;width:30px;height:28px;border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center}' +
       '.tool:hover,.tool.on{background:#e9ebed;color:#2f3941}.tool svg{width:18px;height:18px}' +
@@ -169,7 +169,7 @@
     compose.appendChild(el.input);
 
     var foot = h('div', 'foot');
-    var brandName = h('span', 'brand'); brandName.textContent = c.brand;
+    var brandName = h('span', 'brand'); brandName.appendChild(document.createTextNode('Powered by ')); var bn = h('b', ''); bn.textContent = c.brand; brandName.appendChild(bn);
     var tools = h('div', 'tools');
     var end = h('button', 'tool', ICON_EXIT); end.setAttribute('aria-label', 'End chat'); end.title = 'End chat';
     end.onclick = endChat;

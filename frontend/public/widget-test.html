@@ -14,9 +14,20 @@
     code { background: #eef1f4; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
     li { margin: 6px 0; line-height: 1.5; }
     .warn { color: #8a5a00; }
+    /* Mockup mode: the brand's real site as the page, the test tools in a small panel. */
+    #site { display: none; width: 100%; max-width: 1366px; margin: 0 auto; }
+    #site img { display: block; width: 100%; height: auto; }
+    body.mock { background: #fff; }
+    body.mock main { display: none; }
+    body.mock #site { display: block; }
+    #tools { display: none; position: fixed; left: 16px; bottom: 16px; z-index: 10; background: rgba(17,24,39,.88); color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 13px; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+    body.mock #tools { display: flex; }
+    #tools button { padding: 6px 10px; border-radius: 7px; border: 0; background: #fff; color: #111; cursor: pointer; font: inherit; font-weight: 600; }
   </style>
 </head>
 <body>
+  <div id="site"><img id="shot" alt=""></div>
+  <div id="tools"><span>Test mode</span><button type="button" id="fresh2">Start a fresh chat</button></div>
   <main>
     <h1 id="title">Chat test page</h1>
     <p>This page loads the chat exactly like a brand site does. Open the bubble in the bottom right and chat as a customer.</p>
@@ -43,10 +54,14 @@
           try { localStorage.removeItem('rtchat_' + brand + k); sessionStorage.removeItem('rtchat_' + brand + k); } catch (e) {}
         });
       }
-      document.getElementById('fresh').onclick = function () { forget(); location.reload(); };
+      document.getElementById('fresh').onclick = document.getElementById('fresh2').onclick = function () { forget(); location.reload(); };
       if (q.get('fresh')) { forget(); q.delete('fresh'); history.replaceState(null, '', '?' + q.toString()); }
       if (!brand) { document.getElementById('note').textContent = 'Add ?brand=BRAND_KEY to the address (copy the key from Brands in the dashboard).'; return; }
       document.getElementById('title').textContent = 'Chat test page · ' + brand;
+      // Show the brand's real site behind the chat when we have a screenshot of it (mockups/<brand>.jpg).
+      var shot = document.getElementById('shot');
+      shot.onload = function () { document.body.classList.add('mock'); };
+      shot.src = '/mockups/' + encodeURIComponent(brand) + '.jpg';
       document.getElementById('note').textContent = 'Use test chats only while the free Gemini key is connected.';
       var s = document.createElement('script');
       s.src = '/widget.js?v=' + Date.now();
