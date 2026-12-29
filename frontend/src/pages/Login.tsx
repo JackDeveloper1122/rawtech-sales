@@ -9,6 +9,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -26,16 +27,38 @@ export default function Login() {
 
   return (
     <div className="login">
-      <form className="login__card" onSubmit={submit} noValidate>
-        <img src={logoMark} alt="" className="login__logo" />
-        <h1>Sign in to Rawtech Sales</h1>
-        <label htmlFor="login-email">Email</label>
-        <input id="login-email" className="field" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-        <label htmlFor="login-password">Password</label>
-        <input id="login-password" className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {error && <p className="login__error" role="alert">{error}</p>}
-        <button type="submit" className="btn btn--dark login__submit" disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
+      <aside className="login__brand" aria-hidden="true">
+        <div className="login__mark">
+          <img src={logoMark} alt="" />
+          <span>Rawtech Sales</span>
+        </div>
+        <div className="login__pitch">
+          <h2>Every chat, every brand, one desk.</h2>
+          <p>Live chat and leads for the Rawtech sales team.</p>
+        </div>
+        <small>© {new Date().getFullYear()} Rawtech Digital</small>
+      </aside>
+
+      <main className="login__main">
+        <form className="login__form" onSubmit={submit} noValidate>
+          <img src={logoMark} alt="" className="login__logo-sm" />
+          <h1>Sign in</h1>
+          <p className="login__sub">Use your work email and password.</p>
+
+          <label htmlFor="login-email">Email</label>
+          <input id="login-email" className="field" type="email" autoComplete="username" placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+
+          <label htmlFor="login-password">Password</label>
+          <div className="login__pw">
+            <input id="login-password" className="field" type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="button" className="login__show" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
+          </div>
+
+          {error && <p className="login__error" role="alert">{error}</p>}
+          <button type="submit" className="login__submit" disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          <p className="login__help">Forgot your password? Ask your admin to reset it.</p>
+        </form>
+      </main>
     </div>
   );
 }
