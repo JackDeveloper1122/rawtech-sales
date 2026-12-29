@@ -256,6 +256,7 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
     promo_slots: String(brand.profile?.promo_slots ?? ''),
     promo_booked: String(brand.profile?.promo_booked ?? ''),
     promo_ends: String(brand.profile?.promo_ends ?? ''),
+    promo_coupon: String(brand.profile?.promo_coupon ?? ''),
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -271,7 +272,7 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         method: 'PUT',
         body: {
           name: brand.name, url: brand.url, category: brand.category, region: brand.region, status,
-          profile: { ...(brand.profile ?? {}), ...facts, color, promo_name: promo.promo_name.trim(), promo_slots: promo.promo_slots ? Number(promo.promo_slots) : null, promo_booked: promo.promo_booked ? Number(promo.promo_booked) : 0, promo_ends: promo.promo_ends || null },
+          profile: { ...(brand.profile ?? {}), ...facts, color, promo_name: promo.promo_name.trim(), promo_slots: promo.promo_slots ? Number(promo.promo_slots) : null, promo_booked: promo.promo_booked ? Number(promo.promo_booked) : 0, promo_ends: promo.promo_ends || null, promo_coupon: promo.promo_coupon.trim().toUpperCase() },
           plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({
             name: p.name.trim(),
             price: toMinor(p.price),
@@ -328,6 +329,7 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
           <label>Promotion name<input className="field" placeholder="Emily picks (Happy Monday, New Year…)" value={promo.promo_name} onChange={(e) => setPromo((x) => ({ ...x, promo_name: e.target.value }))} /></label>
           <label>Total slots<input className="field" inputMode="numeric" placeholder="none" value={promo.promo_slots} onChange={(e) => setPromo((x) => ({ ...x, promo_slots: e.target.value.replace(/\D/g, '') }))} /></label>
           <label>Booked outside chat<input className="field" inputMode="numeric" placeholder="0" value={promo.promo_booked} onChange={(e) => setPromo((x) => ({ ...x, promo_booked: e.target.value.replace(/\D/g, '') }))} /></label>
+          <label>Coupon code<input className="field" placeholder="Auto (e.g. NEWYEAR67)" value={promo.promo_coupon} onChange={(e) => setPromo((x) => ({ ...x, promo_coupon: e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() }))} /></label>
           <label>Ends on<input className="field" type="date" value={promo.promo_ends} onChange={(e) => setPromo((x) => ({ ...x, promo_ends: e.target.value }))} /></label>
         </div>
         <p className="muted" style={{ margin: '6px 0 0' }}>No end date: the promotion runs to the end of each month and the Won count restarts monthly.</p>

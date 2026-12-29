@@ -21,6 +21,8 @@ class Promo
         public int $booked,
         public Carbon $ends,           // end of the promotion (brand's local time)
         public bool $setEnd,           // true if the owner set the end date
+        public int $maxOff = 0,        // biggest % off across the plans
+        public ?string $fixedCoupon = null,
     ) {}
 
     public static function for(Brand $brand): self
@@ -45,7 +47,11 @@ class Promo
 
         $name = trim((string) ($p['promo_name'] ?? '')) ?: null;
 
-        return new self($name, self::themes($now, $brand->region->code), $slots, $booked, $ends, (bool) $setEnd);
+        $off = (int) $brand->plans->filter(fn ($pl) => $pl->regular_price > $pl->price)
+            ->map(fn ($pl) => (int) round(100 - $pl->price * 100 / $pl->regular_price))->max();
+        $coupon = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($p['promo_coupon'] ?? ''))) ?: null;
+
+        return new self($name, self::themes($now, $brand->region->code), $slots, $booked, $ends, (bool) $setEnd, $off, $coupon);
     }
 
     /** Promo names the reps use for this day: the day, the season's holiday, month-end. */
@@ -90,6 +96,35 @@ class Promo
             [1201, 1225, 'Christmas promotion'],
     ];
 
+    /** The name Emily leads with when she hasn't named one yet: the season's promo, else the day's. */
+    public function defaultName(): string
+    {
+        return $this->fixedName ?: (count($this->themes) > 1 ? $this->themes[1] : $this->themes[0]);
+    }
+
+    /** "New Year promotion" -> "NEWYEAR67". The owner's own code wins. */
+    public function coupon(?string $name = null): string
+    {
+        if ($this->fixedCoupon) {
+            return $this->fixedCoupon;
+        }
+        $base = preg_replace('/\bpromotion\b/i', '', $name ?: $this->defaultName());
+
+        return strtoupper(preg_replace('/[^A-Za-z]/', '', $base)).($this->maxOff ?: '');
+    }
+
+    /** The promotion this chat already named (so the coupon matches), else the default one. */
+    public function nameIn(string $transcript): string
+    {
+        foreach (array_unique([...($this->fixedName ? [$this->fixedName] : []), ...array_reverse($this->themes)]) as $n) {
+            if (stripos($transcript, $n) !== false || stripos($transcript, trim(preg_replace('/\bpromotion\b/i', '', $n))) !== false) {
+                return $n;
+            }
+        }
+
+        return $this->defaultName();
+    }
+
     public function left(): ?int
     {
         return $this->slots === null ? null : max(0, $this->slots - $this->booked);
@@ -98,9 +133,10 @@ class Promo
     /** The PROMOTION block of the agent's instructions. */
     public function prompt(): string
     {
+        $pairs = fn (array $names) => implode(', ', array_map(fn ($x) => "\"{$x}\" (coupon {$this->coupon($x)})", $names));
         $name = $this->fixedName
-            ? "Use this promotion name: \"{$this->fixedName}\"."
-            : 'Pick the promotion name that fits today, like the reps do: '.implode(', ', array_map(fn ($x) => "\"{$x}\"", $this->themes)).'. If the chat already named a promotion, keep that one. Keep the same name for the whole chat.';
+            ? 'Use this promotion: '.$pairs([$this->fixedName]).'.'
+            : 'Pick the promotion that fits today, like the reps do: '.$pairs($this->themes).'. If the chat already named a promotion, keep that one and its coupon. Keep the same promotion and coupon for the whole chat.';
         $end = $this->setEnd
             ? "It ends on {$this->ends->format('l, F j')}. After that the prices go back to regular."
             : "It runs until the end of the month ({$this->ends->format('F j')}). After that the prices go back to regular.";

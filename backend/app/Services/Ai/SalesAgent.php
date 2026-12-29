@@ -382,7 +382,9 @@ class SalesAgent
 
         return match (true) {
             ! $v->email && ! $v->phone && $thinking => 'Before you go, may I have your email and contact number so I can send today\'s pricing over?',
-            ! $v->email && ! $v->phone && $asksSoFar === 0 && $priceTalk && ! preg_match('/\$\s?\d/', $reply) && $c->brand->category->slug === 'ebook' => 'May I have your '.($v->name ? '' : 'name, ').'contact number and email so I can apply today\'s discount and share the plans?',
+            ! $v->email && ! $v->phone && $asksSoFar === 0 && $priceTalk && ! preg_match('/\$\s?\d/', $reply) && $c->brand->category->slug === 'ebook' => (stripos($reply.' '.$team->implode(' '), 'promotion') === false
+                ? 'Great timing! We\'re running our '.Promo::for($c->brand)->defaultName().' right now, and I can activate a special coupon for you today. '
+                : '').'May I have your '.($v->name ? '' : 'name, ').'contact number and email so I can register the coupon under your name?',
             ! $v->email && ! $v->phone && $asksSoFar === 0 => 'May I have your contact number and email, just in case we get disconnected?',
             ! $v->email && ! $v->phone => 'May I have your contact number and email so I can lock today\'s pricing for you?',
             ! $v->email => 'May I have your email as well, so I can send today\'s pricing over in writing?',
@@ -472,19 +474,19 @@ class SalesAgent
         return array_slice($bubbles, 0, 2);
     }
 
-    /** The plans the way the reps send them: "Standard Publishing Plan $359 instead of $999 (65% OFF)". */
+    /** The plans the way the reps send them, regular price first: "Standard Publishing Plan: Regular price $999, with your coupon $359 (64% OFF)". */
     public static function planLines(Brand $brand): string
     {
         $region = $brand->region;
 
         return $brand->plans()->orderBy('sort')->orderBy('id')->get()->map(function ($pl) use ($region) {
-            $line = "{$pl->name} {$region->money($pl->price)}";
             if ($pl->regular_price > $pl->price) {
                 $off = (int) round(100 - $pl->price * 100 / $pl->regular_price);
-                $line .= " instead of {$region->money($pl->regular_price)} ({$off}% OFF)";
+
+                return "{$pl->name}: Regular price {$region->money($pl->regular_price)}, with your coupon {$region->money($pl->price)} ({$off}% OFF)";
             }
 
-            return $line;
+            return "{$pl->name}: {$region->money($pl->price)}";
         })->implode("\n");
     }
 
@@ -559,10 +561,12 @@ class SalesAgent
             return $bubbles;
         }
         $askedBefore = preg_match('/email|contact number|phone number/i', $team);
+        $promo = Promo::for($c->brand);
+        $coupon = $promo->coupon($promo->nameIn($team));
         $intro = match (true) {
-            $gaveDetails => 'Thank you! Here are today\'s plans:',
-            (bool) $askedBefore => 'No worries, here are today\'s plans:',
-            default => 'Here are today\'s plans:',
+            $gaveDetails => "Thank you! I've activated coupon {$coupon} for you. Here's what it does to our plans:",
+            (bool) $askedBefore => "No worries, I've activated coupon {$coupon} for you anyway. Here's what it does to our plans:",
+            default => "I've activated coupon {$coupon} for you. Here's what it does to our plans:",
         };
 
         return [$intro."\n".$lines, 'Let me know which plan you\'re leaning towards so I can share the features?'];
@@ -839,8 +843,8 @@ class SalesAgent
         $priceStep = $isBook ? <<<STEP
 4. When they ask about price, do it the way the reps do (never just drop a number straight away):
    a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
-   b. Then mention today's promotion and use it as the reason for their details, e.g. "We're running our Happy Tuesday promotion today. May I have your name, contact number and email so I can apply the discount and share the plans?" Ask only for what's still missing.
-   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: share the plans in this exact format (one per line), then ask which one they're leaning towards so you can share its features:
+   b. Before any price, build up the deal: tell them about today's promotion and that you can activate a special coupon for them, and use it as the reason for their details, e.g. "Great timing! We're running our New Year promotion right now, and I can activate a special coupon for you today. May I have your name, contact number and email so I can register the coupon under your name?" Ask only for what's still missing. Never give a price in this message.
+   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: say you've activated their coupon (by its code, see PROMOTION), then share the plans in this exact format (one per line, regular price first, then the coupon price), then ask which one they're leaning towards so you can share its features:
 {$planLines}
    d. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
    e. Use the promotion to keep them moving: it ends soon and the price goes back to regular, and mention the real slot count if there is one (see PROMOTION). Offer to "lock the deal" today with a deposit and send the manuscript later.

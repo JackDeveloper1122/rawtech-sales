@@ -318,15 +318,14 @@ class WidgetController extends Controller
             ];
         }
         $promo = \App\Services\Ai\Promo::for($brand);
-        $themes = $promo->themes;
-        $name = $promo->fixedName ?: (count($themes) > 1 ? $themes[1] : $themes[0]);
+        $name = $promo->defaultName();
         $off = (int) $brand->plans->filter(fn ($p) => $p->regular_price > $p->price)
             ->map(fn ($p) => (int) round(100 - $p->price * 100 / $p->regular_price))->max();
         $deal = $off ? ", with up to {$off}% off publishing" : '';
 
         return [
-            "Are you still there? We're running our {$name} today{$deal}. Happy to tell you more.",
-            'No rush at all. If you share your name, email and phone number, I can register you for today\'s discount and send the details over.',
+            "Are you still there? We're running our {$name} today{$deal}, and I can activate a special coupon for you.",
+            'No rush at all. If you share your name, email and phone number, I can register the coupon under your name and send the details over.',
         ];
     }
 

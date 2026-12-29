@@ -505,7 +505,7 @@ class WidgetTest extends ApiTestCase
         $this->assertStringNotContainsString('$', $agent(), 'first reply asks a question instead of the price');
 
         $say('I would rather not share my number, too many junk calls');
-        $this->assertStringContainsString('$359 instead of $999 (64% OFF)', $agent(), 'plans go out after a refusal');
+        $this->assertStringContainsString('Regular price $999, with your coupon $359 (64% OFF)', $agent(), 'plans go out after a refusal');
     }
 
     public function test_promotion_uses_real_slot_counts(): void
@@ -527,7 +527,7 @@ class WidgetTest extends ApiTestCase
         $admin = \App\Models\User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin, 'sanctum')->postJson('/api/brands', ['name' => 'Book Writers League', 'url' => 'https://bookwritersleague.example', 'category' => 'ebook', 'region' => 'AU'])->assertCreated();
         $b = Brand::where('name', 'Book Writers League')->firstOrFail();
-        $this->assertStringContainsString('instead of', SalesAgent::planLines($b));
+        $this->assertStringContainsString('with your coupon', SalesAgent::planLines($b));
         $this->assertSame(50, (int) $b->profile['promo_slots']);
         $this->assertContains('Australia Day promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2027-01-24'), 'AU'));
     }
@@ -543,5 +543,15 @@ class WidgetTest extends ApiTestCase
         $sent = $this->w('/messages', ['token' => $token, 'text' => 'hi', 'idle_shown' => 1])->assertOk();
         $this->assertSame($cfg->json('idle.0'), $sent->json('messages.2.text'));
         $this->assertSame('me', $sent->json('messages.3.from'));
+    }
+
+    public function test_coupon_code_follows_the_promotion(): void
+    {
+        $brand = Brand::where('public_key', self::KEY)->firstOrFail();
+        $promo = \App\Services\Ai\Promo::for($brand);
+        $this->assertMatchesRegularExpression('/^NEWYEAR\d*$/', $promo->coupon('New Year promotion'));
+        $this->assertSame('New Year promotion', $promo->nameIn("We're running our New Year promotion right now"));
+        $brand->update(['profile' => array_merge($brand->profile ?? [], ['promo_coupon' => 'bpm-60'])]);
+        $this->assertSame('BPM60', \App\Services\Ai\Promo::for($brand->fresh())->coupon('New Year promotion'));
     }
 }
