@@ -199,7 +199,7 @@ class SalesAgent
         try {
             $res = $this->model->complete($tier, $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)],
-            ], 700, $c->id);
+            ], 1500, $c->id); // room for the private "think" notes plus the reply
             $data = self::readReply($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
@@ -1060,7 +1060,7 @@ Team availability: {$this->availability($repOnline)}
 
 OUTPUT
 Reply with ONE JSON object only, no other text. Fill "think" FIRST (private, never shown): what they just asked or said, what they already told you earlier (never ask that again), anything that doesn't add up, and which fact or team answer your reply rests on. Then write the messages.
-{"think": "2-4 short private notes",
+{"think": "2-4 very short private notes, under 60 words",
  "messages": ["bubble 1", "optional bubble 2"],
  "lead": {"need": "short summary of what they want", "stage": "discovery|pitch|pricing|objection|closing|paid", "budget": "what they said or empty"},
  "contact": {"name": null, "email": null, "phone": null},
