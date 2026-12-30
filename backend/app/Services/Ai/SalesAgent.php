@@ -163,7 +163,7 @@ class SalesAgent
                 : 'The customer still has not replied. Write ONE short, relaxed last follow-up that takes the pressure off'.($v->email ? '' : ', and mention they can leave their email so you can send the details').'. Do not ask a new question about their project.';
             $res = $this->model->complete('chat', $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)."\n\n".$instruction.' Reply with the JSON object, one message only, handoff null.'],
-            ], 800, $c->id, ChatModel::REPLY_SCHEMA);
+            ], 400, $c->id);
             $msg = (string) (self::readReply($res['text'])['messages'][0] ?? '');
             $msg = self::humanize(mb_substr(trim($msg), 0, 300));
             $none = null;
@@ -281,7 +281,7 @@ class SalesAgent
         $last = null;
         foreach (array_unique([$tier, 'chat']) as $t) {
             try {
-                $res = $this->model->complete($t, $system, $turn, 1500, $c->id, ChatModel::REPLY_SCHEMA);
+                $res = $this->model->complete($t, $system, $turn, 1000, $c->id);
                 $data = self::readReply($res['text']);
                 $usable = self::messagesFrom($data['messages'] ?? []) !== [];
                 $handoff = is_array($data['handoff'] ?? null) && in_array($data['handoff']['reason'] ?? null, self::HANDOFF_REASONS, true);
@@ -1120,9 +1120,9 @@ PLAYBOOK (what wins sales for this team)
 Team availability: {$this->availability($repOnline)}
 
 OUTPUT
-Reply with ONE JSON object only, no other text. Fill "think" FIRST (private, never shown): what they just asked or said, what they already told you earlier (never ask that again), anything that doesn't add up, and which fact or team answer your reply rests on. Then write the messages.
-{"think": "2-4 very short private notes, under 60 words",
- "messages": ["bubble 1", "optional bubble 2"],
+Before you write, think silently (don't write it down): what did they just ask or say, what have they already told you (never ask that again), does anything not add up, and which fact or team answer does your reply rest on?
+Reply with ONE JSON object only, no other text:
+{"messages": ["bubble 1", "optional bubble 2"],
  "lead": {"need": "short summary of what they want", "stage": "discovery|pitch|pricing|objection|closing|paid", "budget": "what they said or empty"},
  "contact": {"name": null, "email": null, "phone": null},
  "score": 0-100 (how likely they buy today),
