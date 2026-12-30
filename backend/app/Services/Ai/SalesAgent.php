@@ -197,10 +197,7 @@ class SalesAgent
         $tier = $this->needsSmartModel($c) && $this->budget->level() === 'ok' ? 'smart' : 'chat';
 
         try {
-            $res = $this->model->complete($tier, $this->systemPrompt($c->brand, $c), [
-                ['role' => 'user', 'content' => $this->transcript($c)],
-            ], 1500, $c->id, ChatModel::REPLY_SCHEMA); // structured reply: always readable
-            $data = self::readReply($res['text']);
+            $data = $this->ask($c, $tier);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
             $lastVisitor = (int) $c->messages()->where('author', 'visitor')->max('id');
@@ -271,6 +268,34 @@ class SalesAgent
         }
 
         throw new \RuntimeException('The AI reply could not be read: '.mb_substr(preg_replace('/\s+/', ' ', $t), 0, 160));
+    }
+
+    /**
+     * Ask for a reply that's actually sendable. If the smart model fails or sends nothing usable,
+     * the everyday model answers the same turn straight away; the visitor only sees typing a bit longer.
+     */
+    private function ask(Conversation $c, string $tier): array
+    {
+        $system = $this->systemPrompt($c->brand, $c);
+        $turn = [['role' => 'user', 'content' => $this->transcript($c)]];
+        $last = null;
+        foreach (array_unique([$tier, 'chat']) as $t) {
+            try {
+                $res = $this->model->complete($t, $system, $turn, 1500, $c->id, ChatModel::REPLY_SCHEMA);
+                $data = self::readReply($res['text']);
+                $usable = self::messagesFrom($data['messages'] ?? []) !== [];
+                $handoff = is_array($data['handoff'] ?? null) && in_array($data['handoff']['reason'] ?? null, self::HANDOFF_REASONS, true);
+                if ($usable || $handoff) {
+                    return $data;
+                }
+                $last = new \RuntimeException('The AI sent an empty reply ('.$t.').');
+            } catch (Throwable $e) {
+                $last = $e;
+            }
+            Log::warning('Sales agent model failed, trying the backup', ['conversation' => $c->id, 'tier' => $t, 'error' => $last->getMessage()]);
+        }
+
+        throw $last ?? new \RuntimeException('The AI could not reply.');
     }
 
     /**
@@ -866,7 +891,7 @@ class SalesAgent
 
         $v = $c->visitor;
         $text = $why === 'error'
-            ? 'Sorry, give me just a moment please.'
+            ? 'Let me check that with my senior consultant, I\'ll be right with you.'
             : ($v->email
                 ? 'Thanks! Give me a moment, I\'m getting one of my colleagues to help you with this.'
                 : 'Thanks for reaching out! Give me a moment, I\'m getting one of my colleagues. What\'s the best email for you, just in case we get disconnected?');

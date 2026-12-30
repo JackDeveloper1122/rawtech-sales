@@ -695,4 +695,22 @@ class WidgetTest extends ApiTestCase
         $this->assertStringContainsString('your own true story', $all);
         $this->assertStringNotContainsString('[]', $all);
     }
+
+    public function test_smart_model_failure_falls_back_to_the_everyday_model_seamlessly(): void
+    {
+        Http::fake(['api.anthropic.com/*' => function ($r) {
+            if (str_contains($r['model'], 'sonnet')) {
+                return Http::response(['type' => 'error', 'error' => ['type' => 'api_error', 'message' => 'Overloaded but not retryable']], 500);
+            }
+
+            return Http::response(['content' => [['type' => 'tool_use', 'name' => 'reply', 'input' => ['messages' => ['Our plans start with a quick question: what is the book about?']]]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]]);
+        }]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'how much does it cost?']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringContainsString('what is the book about', strtolower($all));
+        $this->assertStringNotContainsString('senior consultant, I', $all);
+    }
 }
