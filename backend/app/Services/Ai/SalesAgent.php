@@ -163,7 +163,7 @@ class SalesAgent
                 : 'The customer still has not replied. Write ONE short, relaxed last follow-up that takes the pressure off'.($v->email ? '' : ', and mention they can leave their email so you can send the details').'. Do not ask a new question about their project.';
             $res = $this->model->complete('chat', $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)."\n\n".$instruction.' Reply with the JSON object, one message only, handoff null.'],
-            ], 300, $c->id);
+            ], 800, $c->id, ChatModel::REPLY_SCHEMA);
             $msg = (string) (self::readReply($res['text'])['messages'][0] ?? '');
             $msg = self::humanize(mb_substr(trim($msg), 0, 300));
             $none = null;
@@ -199,7 +199,7 @@ class SalesAgent
         try {
             $res = $this->model->complete($tier, $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)],
-            ], 1500, $c->id); // room for the private "think" notes plus the reply
+            ], 1500, $c->id, ChatModel::REPLY_SCHEMA); // structured reply: always readable
             $data = self::readReply($res['text']);
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
@@ -270,7 +270,7 @@ class SalesAgent
             return ['messages' => preg_split('/\n{2,}/', $t) ?: [$t]];
         }
 
-        throw new \RuntimeException('The AI reply could not be read.');
+        throw new \RuntimeException('The AI reply could not be read: '.mb_substr(preg_replace('/\s+/', ' ', $t), 0, 160));
     }
 
     /** Turn the model's JSON into scheduled messages, lead updates and a hand-off. */

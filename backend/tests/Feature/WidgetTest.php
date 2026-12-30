@@ -639,4 +639,19 @@ class WidgetTest extends ApiTestCase
             ->filter(fn ($b) => str_contains($b, 'share our publishing plans now'))->count();
         $this->assertSame(1, $asked);
     }
+
+    public function test_claude_structured_reply_is_read(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response([
+            'content' => [['type' => 'tool_use', 'name' => 'reply', 'input' => ['think' => 'a "quoted" note', 'messages' => ['Lovely, what is the story about?'], 'handoff' => null]]],
+            'usage' => ['input_tokens' => 10, 'output_tokens' => 5],
+        ])]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'no its hand written only']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringContainsString('what is the story about', $all);
+        Http::assertSent(fn ($r) => ($r['tool_choice']['name'] ?? null) === 'reply');
+    }
 }

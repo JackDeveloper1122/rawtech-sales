@@ -42,13 +42,27 @@ class ChatModel
      * @param  array<int, array{role:string, content:string}>  $messages  user/assistant turns
      * @return array{text:string, model:string, provider:string}
      */
-    public function complete(string $tier, string $system, array $messages, int $maxTokens = 700, ?int $conversationId = null): array
+    /** The shape of a sales reply. With Claude it's enforced (forced tool call), so the reply is always readable JSON. */
+    public const REPLY_SCHEMA = [
+        'type' => 'object',
+        'properties' => [
+            'think' => ['type' => 'string', 'description' => 'Private notes, never shown. Under 60 words.'],
+            'messages' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'One or two chat bubbles to send.'],
+            'lead' => ['type' => 'object', 'properties' => ['need' => ['type' => 'string'], 'stage' => ['type' => 'string'], 'budget' => ['type' => 'string']]],
+            'contact' => ['type' => 'object', 'properties' => ['name' => ['type' => ['string', 'null']], 'email' => ['type' => ['string', 'null']], 'phone' => ['type' => ['string', 'null']]]],
+            'score' => ['type' => 'integer'],
+            'handoff' => ['type' => ['object', 'null'], 'properties' => ['reason' => ['type' => 'string'], 'note' => ['type' => 'string'], 'amount' => ['type' => ['number', 'null']], 'plan' => ['type' => ['string', 'null']]]],
+        ],
+        'required' => ['messages'],
+    ];
+
+    public function complete(string $tier, string $system, array $messages, int $maxTokens = 700, ?int $conversationId = null, ?array $schema = null): array
     {
         $provider = $this->provider() ?? throw new RuntimeException('No AI provider is set up.');
         $model = $this->model($tier);
 
         [$text, $in, $cached, $out] = $provider === 'anthropic'
-            ? $this->anthropic($model, $system, $messages, $maxTokens)
+            ? $this->anthropic($model, $system, $messages, $maxTokens, $schema)
             : $this->gemini($model, $system, $messages, $maxTokens);
 
         AiUsage::create([
@@ -84,25 +98,33 @@ class ChatModel
     }
 
     /** @return array{0:string,1:int,2:int,3:int} */
-    private function anthropic(string $model, string $system, array $messages, int $maxTokens): array
+    private function anthropic(string $model, string $system, array $messages, int $maxTokens, ?array $schema = null): array
     {
+        $body = [
+            'model' => $model,
+            'max_tokens' => $maxTokens,
+            // The system prompt (brand, plans, playbook) is the same every turn, so cache it.
+            'system' => [['type' => 'text', 'text' => $system, 'cache_control' => ['type' => 'ephemeral']]],
+            'messages' => $messages,
+        ];
+        if ($schema) { // force the answer into this exact shape
+            $body['tools'] = [['name' => 'reply', 'description' => 'Send your reply to the customer.', 'input_schema' => $schema]];
+            $body['tool_choice'] = ['type' => 'tool', 'name' => 'reply'];
+        }
         $res = Http::withHeaders([
             'x-api-key' => config('services.anthropic.key'),
             'anthropic-version' => '2023-06-01',
         ])->acceptJson()->timeout(45)->retry(2, 1500, $this->retryable(), throw: false)
-            ->post('https://api.anthropic.com/v1/messages', [
-                'model' => $model,
-                'max_tokens' => $maxTokens,
-                // The system prompt (brand, plans, playbook) is the same every turn, so cache it.
-                'system' => [['type' => 'text', 'text' => $system, 'cache_control' => ['type' => 'ephemeral']]],
-                'messages' => $messages,
-            ]);
+            ->post('https://api.anthropic.com/v1/messages', $body);
 
         if (! $res->successful()) {
             throw new RuntimeException('Claude API error: '.($res->json('error.message') ?? 'HTTP '.$res->status()));
         }
 
-        $text = collect($res->json('content', []))->where('type', 'text')->pluck('text')->implode('');
+        $tool = collect($res->json('content', []))->firstWhere('type', 'tool_use');
+        $text = $tool
+            ? json_encode($tool['input'] ?? [], JSON_UNESCAPED_UNICODE)
+            : collect($res->json('content', []))->where('type', 'text')->pluck('text')->implode('');
         $u = $res->json('usage', []);
 
         return [
