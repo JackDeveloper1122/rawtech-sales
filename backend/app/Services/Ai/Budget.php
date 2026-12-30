@@ -19,7 +19,8 @@ class Budget
 
     public function spentUsd(): float
     {
-        return AiUsage::where('created_at', '>=', Carbon::now()->startOfMonth())->sum('cost_micros') / 1_000_000;
+        // Only what's actually paid: the free Gemini test key costs nothing.
+        return AiUsage::where('created_at', '>=', Carbon::now()->startOfMonth())->where('provider', '!=', 'gemini')->sum('cost_micros') / 1_000_000;
     }
 
     public function level(): string
@@ -40,7 +41,7 @@ class Budget
     /** @return array{limit:float, spent:float, level:string, chats:int, replies:int} */
     public function summary(): array
     {
-        $month = AiUsage::where('created_at', '>=', Carbon::now()->startOfMonth());
+        $month = AiUsage::where('created_at', '>=', Carbon::now()->startOfMonth())->where('provider', '!=', 'gemini');
 
         return [
             'limit' => round($this->limitUsd(), 2),

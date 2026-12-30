@@ -67,6 +67,9 @@ class ChatModel
 
     public static function costMicros(string $provider, string $model, int $in, int $cached, int $out): int
     {
+        if ($provider === 'gemini') {
+            return 0; // free test key
+        }
         $prices = config('services.ai.prices');
         [$pIn, $pCached, $pOut] = $prices[$model] ?? ($provider === 'gemini' ? $prices['gemini'] : $prices['claude-sonnet-5-5']);
 
