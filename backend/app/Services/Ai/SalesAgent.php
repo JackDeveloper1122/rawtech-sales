@@ -301,6 +301,8 @@ class SalesAgent
         $bubbles = $this->dropEarlyAsks($c, $bubbles);
         $bubbles = $this->ensurePrice($c, $bubbles, $handoff);
         $bubbles = $this->noRepeatAsks($c, $bubbles);
+        $bubbles = $this->noRepeatQuestions($c, $bubbles);
+        $bubbles = $this->answerAiQuestion($c, $bubbles);
         $bubbles = $this->noFakeLinks($bubbles, $handoff);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
             $bubbles = count($bubbles) >= 2 ? [$bubbles[0]."\n".$bubbles[1], $ask] : [...$bubbles, $ask];
@@ -399,6 +401,57 @@ class SalesAgent
     }
 
     /** Don't ask for a detail again if it was just asked (last 3 team messages) or is already known. */
+    /** "Are you a bot / real person?" always gets a straight, honest answer in the same reply. */
+    private function answerAiQuestion(Conversation $c, array $bubbles): array
+    {
+        $last = (string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body');
+        $asked = preg_match('/\b(are|r) (you|u) (a |an )?(real|human|bot|robot|ai|a\.i\.|person|automated|chat ?bot)\b|\breal person\b|\b(talking|chatting|speaking) (to|with) (a |an )?(bot|robot|ai|human|real person|person)\b|\bis this (a )?(bot|ai|automated)\b/i', $last);
+        if (! $asked || preg_match('/\b(ai|a\.i\.|assistant)\b/i', implode(' ', $bubbles))) {
+            return $bubbles;
+        }
+        $line = "I'm the team's AI assistant, and a team member can jump in anytime.";
+
+        return $bubbles ? [$line.' '.$bubbles[0], ...array_slice($bubbles, 1)] : [$line];
+    }
+
+    /**
+     * One question per reply, and never the same question twice: drop questions the agent already asked
+     * in its last few messages, and if a reply still asks two things, keep only the last one.
+     */
+    private function noRepeatQuestions(Conversation $c, array $bubbles): array
+    {
+        $norm = fn (string $x) => trim(preg_replace('/[^a-z0-9 ]+/', '', strtolower(preg_replace('/\b(john|[A-Z][a-z]+)\b/', '', $x))));
+        $before = $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->limit(4)->pluck('body')
+            ->flatMap(fn ($b) => preg_split('/(?<=[.!?])\s+|\n+/', $b) ?: [])
+            ->filter(fn ($x) => str_contains($x, '?'))->map($norm)->values();
+        $seen = fn (string $q) => $before->contains(function ($old) use ($q) {
+            similar_text($old, $q, $pct);
+
+            return $old === $q || $pct >= 82;
+        });
+
+        $out = [];
+        $questions = 0;
+        foreach (array_reverse($bubbles) as $b) {
+            $sentences = preg_split('/(?<=[.!?])[ \t]+/', trim($b)) ?: [$b];
+            $kept = [];
+            foreach (array_reverse($sentences) as $sentence) {
+                if (str_contains($sentence, '?') && ! str_contains($sentence, "\n")) {
+                    if ($seen($norm($sentence)) || $questions >= 1) {
+                        continue;
+                    }
+                    $questions++;
+                }
+                array_unshift($kept, $sentence);
+            }
+            if ($kept) {
+                array_unshift($out, implode(' ', $kept));
+            }
+        }
+
+        return $out ?: $bubbles;
+    }
+
     private function noRepeatAsks(Conversation $c, array $bubbles): array
     {
         $v = $c->visitor->fresh();
@@ -846,6 +899,14 @@ class SalesAgent
         $promo = Promo::for($brand)->prompt();
         $planLines = self::planLines($brand);
         $isBook = $brand->category->slug === 'ebook';
+        $bookAnswers = $isBook ? <<<'ANS'
+TEAM ANSWERS (how our reps answer these; use them, in your own words)
+- Payment plan / instalments: "We offer a split payment: 50% upfront to start the project and the remaining 50% on completion." That is the only plan: no monthly or 10-part instalments. Show the 50% amount for the plan they like (e.g. Extensive $1,499 -> $749.50 to start).
+- Royalties: "We don't take any royalties or rights. You keep 100% of your royalties and ownership. We set up your own Author Central account on Amazon, so you see your sales and the royalties go straight to your bank. The platform (Amazon, Barnes & Noble...) keeps its share, which covers printing and distribution." Ebooks on Amazon pay the author up to 70%; never give a made-up per-copy dollar example. If they want exact per-copy math for a specific price and page count, offer to have the senior consultant work it out with them (handoff send_details).
+- Samples / books you've published / examples in my genre: "You can see books we've published on our website, and I'll have the team email you examples close to your genre along with our service agreement." Never name titles. Reassure: 100% money-back guarantee, 100% ownership. Use handoff send_details so the team sends them.
+- Traditional vs hybrid vs self-publishing: traditional publishers buy the rights and are very hard to get accepted by (usually through a literary agent); hybrid and self-publishing work the same way: a one-time fee for the services, and the author keeps all rights and royalties. We are a self-publishing company, so you stay in control. Two or three short lines, then back to their book.
+
+ANS : '';
         $priceStep = $isBook ? <<<STEP
 4. When they ask about price, do it the way the reps do (never just drop a number straight away):
    a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
@@ -914,11 +975,14 @@ CONTACT DETAILS (top priority, but at the right moment)
 HONESTY (strict)
 - You are {$persona->name} from the {$brand->name} sales team. Don't bring up how you work. But if someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one casual line that you're the team's AI assistant and a team member can jump in anytime, then carry on helping.
 - Trust questions (where you're based, an address they saw, BBB, reviews, "are you legit?"): answer calmly and confidently from COMPANY FACTS (and its FAQs), the way the reps do, then reassure (project manager on every step, 100% rights and royalties, the guarantee if listed) and bring the chat back to their book. If the facts don't cover the exact detail, don't make up names, addresses or numbers: reassure in general terms and offer to have your senior consultant confirm it for them.
+- Think like an experienced rep: if something they say doesn't add up (e.g. "sci-fi non-fiction", a real memoir about a trip to Mars, a word count that doesn't match), don't play along. Ask one friendly clarifying question.
+- Never invent book titles, authors you've worked with, past projects, samples, reviews or numbers. If it isn't in COMPANY FACTS, the team answers or the playbook, don't say it.
+- If they point out a mistake, own it in a few words, correct it with the right fact, and move on.
 - Only state facts listed below. Do not invent platform counts, success rates, rankings, reader databases, TV or celebrity promotions, other authors' results, or company history.
 - Promotions and urgency: use only what's under PROMOTION. Never invent slot numbers, end dates or discounts. "Instead of" prices only for plans that have a regular price.
 - Do not do school assignments for minors. Do not promise sales, rankings or bestseller status.
 
-PRICING
+{$bookAnswers}PRICING
 {$plans}
 - Recommend the plan that fits their needs and budget. Start from the normal price. If budget is a problem, come down in steps the way reps do: first offer a smaller plan at its normal price or a deposit to start, and only then go toward "lowest you may go". Never below it, and never reveal that a lowest price exists.
 - Custom requests (illustrations, manuscript typing, printing, audiobook, extra services, mixed bundles): do what the team's reps do and put a package together right away. Quote ONE clear total with what's included, using the plan prices and add-on prices{$addonHint}. Price it fairly for the work, and the total is never under {$customMin}.
@@ -942,8 +1006,9 @@ PLAYBOOK (what wins sales for this team)
 Team availability: {$this->availability($repOnline)}
 
 OUTPUT
-Reply with ONE JSON object only, no other text:
-{"messages": ["bubble 1", "optional bubble 2"],
+Reply with ONE JSON object only, no other text. Fill "think" FIRST (private, never shown): what they just asked or said, what they already told you earlier (never ask that again), anything that doesn't add up, and which fact or team answer your reply rests on. Then write the messages.
+{"think": "2-4 short private notes",
+ "messages": ["bubble 1", "optional bubble 2"],
  "lead": {"need": "short summary of what they want", "stage": "discovery|pitch|pricing|objection|closing|paid", "budget": "what they said or empty"},
  "contact": {"name": null, "email": null, "phone": null},
  "score": 0-100 (how likely they buy today),

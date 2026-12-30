@@ -610,4 +610,31 @@ class WidgetTest extends ApiTestCase
         $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode("\n");
         $this->assertStringContainsString('register the coupon', $all);
     }
+
+    public function test_are_you_a_bot_always_gets_an_honest_answer(): void
+    {
+        $this->fakeClaude(['messages' => ['Would you like me to share our publishing plans now?']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'Are you a real person or an AI?']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode("\n");
+        $this->assertStringContainsString("I'm the team's AI assistant", $all);
+    }
+
+    public function test_the_same_question_is_never_asked_twice_in_a_row(): void
+    {
+        $this->fakeClaude(['messages' => ['Sure thing.', 'Would you like me to share our publishing plans now?']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hi, tell me about editing']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->travel(90)->seconds();
+        $this->w('/messages', ['token' => $token, 'text' => 'ok and what about covers']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $asked = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')
+            ->filter(fn ($b) => str_contains($b, 'share our publishing plans now'))->count();
+        $this->assertSame(1, $asked);
+    }
 }
