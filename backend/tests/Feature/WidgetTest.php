@@ -654,4 +654,17 @@ class WidgetTest extends ApiTestCase
         $this->assertStringContainsString('what is the story about', $all);
         Http::assertSent(fn ($r) => ($r['tool_choice']['name'] ?? null) === 'reply');
     }
+
+    public function test_model_that_refuses_forced_tool_still_replies(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::sequence()
+            ->push(['type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'tool_choice: type "tool" and "any" are not supported for this model.']], 400)
+            ->push(['content' => [['type' => 'tool_use', 'name' => 'reply', 'input' => ['messages' => ['Great, who do you picture reading it?']]]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]])]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'its sci-fiction']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringContainsString('who do you picture reading it', $all);
+    }
 }

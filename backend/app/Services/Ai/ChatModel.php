@@ -5,6 +5,7 @@ namespace App\Services\Ai;
 use App\Models\AiUsage;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -107,9 +108,11 @@ class ChatModel
             'system' => [['type' => 'text', 'text' => $system, 'cache_control' => ['type' => 'ephemeral']]],
             'messages' => $messages,
         ];
-        if ($schema) { // force the answer into this exact shape
-            $body['tools'] = [['name' => 'reply', 'description' => 'Send your reply to the customer.', 'input_schema' => $schema]];
-            $body['tool_choice'] = ['type' => 'tool', 'name' => 'reply'];
+        $noForce = Cache::get("no-forced-tool-{$model}");
+        if ($schema) { // the answer goes through the "reply" tool, so it always has this exact shape
+            $body['tools'] = [['name' => 'reply', 'description' => 'Send your reply to the customer. Always use this tool to answer.', 'input_schema' => $schema]];
+            // Some models refuse a forced tool; for those, ask for it ("auto") and still read plain text if they skip it.
+            $body['tool_choice'] = $noForce ? ['type' => 'auto'] : ['type' => 'tool', 'name' => 'reply'];
         }
         $res = Http::withHeaders([
             'x-api-key' => config('services.anthropic.key'),
@@ -117,6 +120,11 @@ class ChatModel
         ])->acceptJson()->timeout(45)->retry(2, 1500, $this->retryable(), throw: false)
             ->post('https://api.anthropic.com/v1/messages', $body);
 
+        if (! $res->successful() && $schema && ! $noForce && str_contains((string) $res->json('error.message'), 'tool_choice')) {
+            Cache::put("no-forced-tool-{$model}", 1, now()->addDay());
+
+            return $this->anthropic($model, $system, $messages, $maxTokens, $schema);
+        }
         if (! $res->successful()) {
             throw new RuntimeException('Claude API error: '.($res->json('error.message') ?? 'HTTP '.$res->status()));
         }
