@@ -667,4 +667,32 @@ class WidgetTest extends ApiTestCase
         $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' ');
         $this->assertStringContainsString('who do you picture reading it', $all);
     }
+
+    public function test_odd_message_packing_never_shows_brackets(): void
+    {
+        $this->assertSame([], SalesAgent::messagesFrom('[]'));
+        $this->assertSame([], SalesAgent::messagesFrom(['[]', '  ', '...']));
+        $this->assertSame(['Hi!', 'What is it about?'], SalesAgent::messagesFrom('["Hi!", "What is it about?"]'));
+        $this->assertSame(['Hi!'], SalesAgent::messagesFrom(['["Hi!"]']));
+        $this->assertSame(['Hello there'], SalesAgent::messagesFrom('Hello there'));
+        $this->assertSame(['Hey'], SalesAgent::messagesFrom([['type' => 'text', 'text' => 'Hey']]));
+    }
+
+    public function test_reply_written_as_text_with_an_empty_tool_call_is_kept(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response([
+            'content' => [
+                ['type' => 'text', 'text' => 'Sci-fi is usually fiction, so is this your own true story or an imagined one?'],
+                ['type' => 'tool_use', 'name' => 'reply', 'input' => ['messages' => '[]']],
+            ],
+            'usage' => ['input_tokens' => 10, 'output_tokens' => 5],
+        ])]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'basically its sci-fi non-fiction memoir']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' ');
+        $this->assertStringContainsString('your own true story', $all);
+        $this->assertStringNotContainsString('[]', $all);
+    }
 }

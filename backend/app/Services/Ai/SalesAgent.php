@@ -273,11 +273,47 @@ class SalesAgent
         throw new \RuntimeException('The AI reply could not be read: '.mb_substr(preg_replace('/\s+/', ' ', $t), 0, 160));
     }
 
+    /**
+     * The bubbles, however the model packed them: a real list, a list written as text ("[\"Hi\"]"),
+     * or one string. Anything that's only brackets, quotes or punctuation (like "[]") is never sent.
+     */
+    public static function messagesFrom(mixed $m): array
+    {
+        if (is_string($m)) {
+            $t = trim($m);
+            $decoded = (str_starts_with($t, '[') || str_starts_with($t, '{')) ? json_decode($t, true) : null;
+            $m = is_array($decoded) ? ($decoded['messages'] ?? $decoded) : [$t];
+        }
+        if (! is_array($m)) {
+            return [];
+        }
+        $out = [];
+        foreach ($m as $x) {
+            if (is_array($x)) {
+                $x = $x['text'] ?? $x['message'] ?? $x['content'] ?? null;
+            }
+            if (! is_string($x)) {
+                continue;
+            }
+            $x = trim($x);
+            if (str_starts_with($x, '[') && is_array($inner = json_decode($x, true))) {
+                array_push($out, ...self::messagesFrom($inner));
+
+                continue;
+            }
+            if (preg_match('/[\p{L}\p{N}]/u', $x)) { // has real words, not just "[]" or "..."
+                $out[] = $x;
+            }
+        }
+
+        return $out;
+    }
+
     /** Turn the model's JSON into scheduled messages, lead updates and a hand-off. */
     public function apply(Conversation $c, array $data): void
     {
         $c->loadMissing('brand.region', 'persona', 'visitor');
-        $bubbles = collect($data['messages'] ?? [])
+        $bubbles = collect(self::messagesFrom($data['messages'] ?? []))
             ->filter(fn ($m) => is_string($m) && trim($m) !== '')
             ->map(fn ($m) => self::humanize(mb_substr(trim($m), 0, 600)))
             ->filter(fn ($m) => $m !== '')

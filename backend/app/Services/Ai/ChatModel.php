@@ -130,9 +130,17 @@ class ChatModel
         }
 
         $tool = collect($res->json('content', []))->firstWhere('type', 'tool_use');
-        $text = $tool
-            ? json_encode($tool['input'] ?? [], JSON_UNESCAPED_UNICODE)
-            : collect($res->json('content', []))->where('type', 'text')->pluck('text')->implode('');
+        $plain = trim(collect($res->json('content', []))->where('type', 'text')->pluck('text')->implode("\n"));
+        if ($tool) {
+            $input = (array) ($tool['input'] ?? []);
+            // Wrote the reply as text and sent the tool with no messages: the text is the reply.
+            if ($plain !== '' && ! \App\Services\Ai\SalesAgent::messagesFrom($input['messages'] ?? [])) {
+                $input['messages'] = preg_split('/\n{2,}/', $plain) ?: [$plain];
+            }
+            $text = json_encode($input, JSON_UNESCAPED_UNICODE);
+        } else {
+            $text = $plain;
+        }
         $u = $res->json('usage', []);
 
         return [
