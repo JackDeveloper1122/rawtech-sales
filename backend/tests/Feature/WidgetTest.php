@@ -162,8 +162,8 @@ class WidgetTest extends ApiTestCase
 
         $bodies = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->all();
         $this->assertNotContains("No I'm not a bot, I'm a real person :)", $bodies);
-        $this->assertStringContainsString('How can I help with your book?', implode(' ', $bodies));
-        $this->assertStringContainsString("I'm the team's AI assistant", implode(' ', $bodies));
+        $this->assertStringContainsString("I'm the team's virtual assistant", implode(' ', $bodies));
+        $this->assertSame('asked_for_human', Conversation::latest('id')->first()->needs_rep, 'a rep is called in');
         $this->assertTrue(SalesAgent::deniesBeingAi('this is not AI'));
         $this->assertFalse(SalesAgent::deniesBeingAi("I'm an AI assistant for Inkwell, a person can join anytime"));
     }
@@ -506,7 +506,7 @@ class WidgetTest extends ApiTestCase
         $this->assertStringNotContainsString('$', $agent(), 'first reply asks a question instead of the price');
 
         $say('I would rather not share my number, too many junk calls');
-        $this->assertStringContainsString('Regular price $999, with your coupon $359 (64% OFF)', $agent(), 'plans go out after a refusal');
+        $this->assertStringContainsString('~~$999~~ **$359** with your coupon (64% OFF)', $agent(), 'plans go out after a refusal');
     }
 
     public function test_promotion_uses_real_slot_counts(): void
@@ -529,6 +529,7 @@ class WidgetTest extends ApiTestCase
         $this->actingAs($admin, 'sanctum')->postJson('/api/brands', ['name' => 'Book Writers League', 'url' => 'https://bookwritersleague.example', 'category' => 'ebook', 'region' => 'AU'])->assertCreated();
         $b = Brand::where('name', 'Book Writers League')->firstOrFail();
         $this->assertStringContainsString('with your coupon', SalesAgent::planLines($b));
+        $this->assertStringContainsString('Start with **', SalesAgent::planLines($b));
         $this->assertSame(50, (int) $b->profile['promo_slots']);
         $this->assertContains('Australia Day promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2027-01-24'), 'AU'));
     }
@@ -620,7 +621,7 @@ class WidgetTest extends ApiTestCase
         $this->travel(30)->seconds();
         $this->w('/poll', ['token' => $token]);
         $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode("\n");
-        $this->assertStringContainsString("I'm the team's AI assistant", $all);
+        $this->assertStringContainsString("I'm the team's virtual assistant", $all);
     }
 
     public function test_the_same_question_is_never_asked_twice_in_a_row(): void

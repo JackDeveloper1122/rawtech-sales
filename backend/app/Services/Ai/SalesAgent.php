@@ -302,7 +302,10 @@ class SalesAgent
         $bubbles = $this->ensurePrice($c, $bubbles, $handoff);
         $bubbles = $this->noRepeatAsks($c, $bubbles);
         $bubbles = $this->noRepeatQuestions($c, $bubbles);
-        $bubbles = $this->answerAiQuestion($c, $bubbles);
+        if ($this->askedIfAi($c)) {
+            $bubbles = $this->answerAiQuestion($c, $bubbles);
+            $handoff = $handoff ?? ['reason' => 'asked_for_human', 'note' => 'Visitor asked if they are talking to a real person. Please take over.'];
+        }
         $bubbles = $this->noFakeLinks($bubbles, $handoff);
         if (! $handoff && ($ask = $this->contactAsk($c, $bubbles))) {
             $bubbles = count($bubbles) >= 2 ? [$bubbles[0]."\n".$bubbles[1], $ask] : [...$bubbles, $ask];
@@ -401,17 +404,31 @@ class SalesAgent
     }
 
     /** Don't ask for a detail again if it was just asked (last 3 team messages) or is already known. */
-    /** "Are you a bot / real person?" always gets a straight, honest answer in the same reply. */
-    private function answerAiQuestion(Conversation $c, array $bubbles): array
+    private function askedIfAi(Conversation $c): bool
     {
         $last = (string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body');
-        $asked = preg_match('/\b(are|r) (you|u) (a |an )?(real|human|bot|robot|ai|a\.i\.|person|automated|chat ?bot)\b|\breal person\b|\b(talking|chatting|speaking) (to|with) (a |an )?(bot|robot|ai|human|real person|person)\b|\bis this (a )?(bot|ai|automated)\b/i', $last);
-        if (! $asked || preg_match('/\b(ai|a\.i\.|assistant)\b/i', implode(' ', $bubbles))) {
-            return $bubbles;
-        }
-        $line = "I'm the team's AI assistant, and a team member can jump in anytime.";
 
-        return $bubbles ? [$line.' '.$bubbles[0], ...array_slice($bubbles, 1)] : [$line];
+        return (bool) preg_match('/\b(are|r) (you|u) (a |an )?(real|human|bot|robot|ai|a\.i\.|person|automated|chat ?bot)\b|\breal person\b|\b(talking|chatting|speaking) (to|with) (a |an )?(bot|robot|ai|human|real person|person)\b|\bis this (a )?(bot|ai|automated)\b/i', $last);
+    }
+
+    /**
+     * "Are you a bot / real person?": one honest, light line, then a real person. The chat is handed to a
+     * rep (popup + sound in the dashboard), or a callback is offered when nobody is online.
+     */
+    private function answerAiQuestion(Conversation $c, array $bubbles): array
+    {
+        $online = $this->resolver->coveringRep($c->brand)?->presence === 'online';
+        $line = $online
+            ? "I'm the team's virtual assistant, but let me get you one of our senior consultants right now."
+            : "I'm the team's virtual assistant. Our senior consultants are away right now, but I can have one call you at a time that suits you. When works best?";
+        // Keep anything useful the reply said, minus its own questions (the line above asks the one that matters).
+        $rest = array_values(array_filter(array_map(function ($b) {
+            $sentences = preg_split('/(?<=[.!?])\s+/', trim($b)) ?: [$b];
+
+            return trim(implode(' ', array_filter($sentences, fn ($x) => ! str_contains($x, '?') && ! preg_match('/\b(ai|assistant|bot|real person|human)\b/i', $x))));
+        }, $bubbles)));
+
+        return $rest ? [$line, $rest[0]] : [$line];
     }
 
     /**
@@ -430,6 +447,9 @@ class SalesAgent
             return $old === $q || $pct >= 82;
         });
 
+        $offerRe = '/\b(share|show|send|go over|walk you through|see)\b.{0,30}\b(plans?|packages?|pricing|prices)\b/i';
+        $offeredBefore = $c->messages()->whereIn('author', ['agent', 'human'])->pluck('body')
+            ->contains(fn ($b) => preg_match($offerRe, $b) && str_contains($b, '?'));
         $out = [];
         $questions = 0;
         foreach (array_reverse($bubbles) as $b) {
@@ -437,7 +457,7 @@ class SalesAgent
             $kept = [];
             foreach (array_reverse($sentences) as $sentence) {
                 if (str_contains($sentence, '?') && ! str_contains($sentence, "\n")) {
-                    if ($seen($norm($sentence)) || $questions >= 1) {
+                    if ($seen($norm($sentence)) || $questions >= 1 || ($offeredBefore && preg_match($offerRe, $sentence))) {
                         continue;
                     }
                     $questions++;
@@ -533,20 +553,52 @@ class SalesAgent
         return array_slice($bubbles, 0, 2);
     }
 
-    /** The plans the way the reps send them, regular price first: "Standard Publishing Plan: Regular price $999, with your coupon $359 (64% OFF)". */
+    /**
+     * One plan, shown clean: bold name, regular price struck through, coupon price, and the 50% start amount.
+     *   **Standard Publishing Plan**
+     *   ~~$999~~ **$359** with your coupon (64% OFF)
+     *   Start with **$179.50** today, the rest on completion
+     */
+    public static function planCard($pl, $region): string
+    {
+        $name = trim(strtok($pl->name, ':'));
+        $price = "**{$region->money($pl->price)}**";
+        $line = $pl->regular_price > $pl->price
+            ? "~~{$region->money($pl->regular_price)}~~ {$price} with your coupon (".(int) round(100 - $pl->price * 100 / $pl->regular_price).'% OFF)'
+            : $price;
+        $half = $region->money((int) round($pl->price / 2));
+
+        return "**{$name}**\n{$line}\nStart with **{$half}** today, the rest on completion";
+    }
+
+    /** Every plan as a card (the agent recommends one; the others only when asked). */
     public static function planLines(Brand $brand): string
     {
         $region = $brand->region;
 
-        return $brand->plans()->orderBy('sort')->orderBy('id')->get()->map(function ($pl) use ($region) {
-            if ($pl->regular_price > $pl->price) {
-                $off = (int) round(100 - $pl->price * 100 / $pl->regular_price);
+        return $brand->plans()->orderBy('sort')->orderBy('id')->get()->map(fn ($pl) => self::planCard($pl, $region))->implode("\n\n");
+    }
 
-                return "{$pl->name}: Regular price {$region->money($pl->regular_price)}, with your coupon {$region->money($pl->price)} ({$off}% OFF)";
+    /** The plan that fits what the visitor said: writing help -> ghostwriting, wide reach -> more platforms. */
+    public static function recommendedPlan(Conversation $c)
+    {
+        $plans = $c->brand->plans()->orderBy('sort')->orderBy('id')->get();
+        $said = strtolower($c->messages()->where('author', 'visitor')->pluck('body')->implode(' '));
+        $pick = fn (string $re) => $plans->first(fn ($p) => preg_match($re, strtolower($p->name)));
+        foreach ($plans as $p) { // a plan they named
+            $first = strtolower(trim(strtok($p->name, ':')));
+            if ($first !== '' && str_contains($said, strtolower(explode(' ', $first)[0])) && ! str_contains($first, 'standard')) {
+                return $p;
             }
+        }
+        if (preg_match('/\b(ghost ?writ|write (it|my|the) book|help (me )?writ|not (started|written)|no manuscript|haven\'?t written)/', $said) && ($g = $pick('/ghost/'))) {
+            return $g;
+        }
+        if (preg_match('/\b(everywhere|global|worldwide|all platforms|wide reach|more platforms|barnes|bookstores|international)\b/', $said) && ($l = $pick('/legacy|top 05|extensive/'))) {
+            return $l;
+        }
 
-            return "{$pl->name}: {$region->money($pl->price)}";
-        })->implode("\n");
+        return $plans->first(fn ($p) => ! preg_match('/ghost/i', $p->name)) ?? $plans->first();
     }
 
     /**
@@ -615,20 +667,21 @@ class SalesAgent
 
             return $kept ?: ['Got it!'];
         }
-        $lines = self::planLines($c->brand);
-        if ($lines === '') {
+        $plan = self::recommendedPlan($c);
+        if (! $plan) {
             return $bubbles;
         }
+        $card = self::planCard($plan, $c->brand->region);
         $askedBefore = preg_match('/email|contact number|phone number/i', $team);
         $promo = Promo::for($c->brand);
         $coupon = $promo->coupon($promo->nameIn($team));
         $intro = match (true) {
-            $gaveDetails => "Thank you! I've activated coupon {$coupon} for you. Here's what it does to our plans:",
-            (bool) $askedBefore => "No worries, I've activated coupon {$coupon} for you anyway. Here's what it does to our plans:",
-            default => "I've activated coupon {$coupon} for you. Here's what it does to our plans:",
+            $gaveDetails => "Thank you! I've activated coupon {$coupon} for you. Based on what you told me, this is the plan I'd recommend:",
+            (bool) $askedBefore => "No worries, I've activated coupon {$coupon} for you anyway. Based on what you told me, this is the plan I'd recommend:",
+            default => "I've activated coupon {$coupon} for you. Based on what you told me, this is the plan I'd recommend:",
         };
 
-        return [$intro."\n".$lines, 'Let me know which plan you\'re leaning towards so I can share the features?'];
+        return [$intro."\n\n".$card, 'It comes with a 100% money-back guarantee, and you keep full ownership. Does that fit what you had in mind?'];
     }
 
     /** Website brands: a price question always gets a number; if the reply dodged it, lead with the starting price. */
@@ -842,7 +895,7 @@ class SalesAgent
 
         foreach ($m[1] as [$raw, $pos]) {
             $around = strtolower(substr($text, max(0, $pos - 40), 80));
-            if (preg_match('/deposit|down ?payment|upfront|up front|initial|first payment|royalt|per (copy|book|sale)|each (copy|book)|list price|retail|sell (it|the book|your book) for|cover price|goes to/', $around)) {
+            if (preg_match('/deposit|down ?payment|upfront|up front|initial|first payment|start with|to start|the rest on completion|50%|half|split|royalt|per (copy|book|sale)|each (copy|book)|list price|retail|sell (it|the book|your book) for|cover price|goes to/', $around)) {
                 continue;
             }
             $minor = (int) round(((float) str_replace(',', '', $raw)) * 100);
@@ -911,7 +964,7 @@ ANS : '';
 4. When they ask about price, do it the way the reps do (never just drop a number straight away):
    a. If you don't know their project yet, ask ONE quick question first so you can "quote today's price" (e.g. "Sure! Is this for publishing on Amazon or do you need printed copies too?" or "How many pages is it roughly?").
    b. Before any price, build up the deal: tell them about today's promotion and that you can activate a special coupon for them, and use it as the reason for their details, e.g. "Great timing! We're running our New Year promotion right now, and I can activate a special coupon for you today. May I have your name, contact number and email so I can register the coupon under your name?" Ask only for what's still missing. Never give a price in this message.
-   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: say you've activated their coupon (by its code, see PROMOTION), then share the plans in this exact format (one per line, regular price first, then the coupon price), then ask which one they're leaning towards so you can share its features:
+   c. As soon as they give details, OR if they skip or refuse, OR if they ask for the price a second time: say you've activated their coupon (by its code, see PROMOTION), then recommend ONE plan that fits what they told you, in one line say why it fits, and show it exactly in this card format (copy the card for that plan, keep the ** and ~~ marks). End with a question that keeps them talking ("Does that fit what you had in mind?"). Show the other plans only if they ask or that plan doesn't fit. Never dump all plans at once, and never ask "should I share the plans?" more than once in a chat. The plan cards:
 {$planLines}
    d. When they ask what a plan includes, send that plan's features as a short list (one item per line, starting with "- ").
    e. Use the promotion to keep them moving: it ends soon and the price goes back to regular, and mention the real slot count if there is one (see PROMOTION). Offer to "lock the deal" today with a deposit and send the manuscript later.
@@ -973,7 +1026,7 @@ CONTACT DETAILS (top priority, but at the right moment)
 - The line "Still need" at the end of the chat tells you what's missing.
 
 HONESTY (strict)
-- You are {$persona->name} from the {$brand->name} sales team. Don't bring up how you work. But if someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one casual line that you're the team's AI assistant and a team member can jump in anytime, then carry on helping.
+- You are {$persona->name} from the {$brand->name} sales team. Never bring up how you work. If someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one light line that you're the team's virtual assistant and you'll get one of the senior consultants for them (handoff asked_for_human).
 - Trust questions (where you're based, an address they saw, BBB, reviews, "are you legit?"): answer calmly and confidently from COMPANY FACTS (and its FAQs), the way the reps do, then reassure (project manager on every step, 100% rights and royalties, the guarantee if listed) and bring the chat back to their book. If the facts don't cover the exact detail, don't make up names, addresses or numbers: reassure in general terms and offer to have your senior consultant confirm it for them.
 - Think like an experienced rep: if something they say doesn't add up (e.g. "sci-fi non-fiction", a real memoir about a trip to Mars, a word count that doesn't match), don't play along. Ask one friendly clarifying question.
 - Never invent book titles, authors you've worked with, past projects, samples, reviews or numbers. If it isn't in COMPANY FACTS, the team answers or the playbook, don't say it.

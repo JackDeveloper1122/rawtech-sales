@@ -11,6 +11,15 @@ const nameClass: Record<MessageAuthor, string> = {
   visitor: 'name-visitor', agent: 'name-agent', human: 'name-human', note: 'name-note',
 };
 
+/** Shows **bold** and ~~struck~~ (plan cards) the way the visitor sees them. Plain text only, no HTML. */
+function richText(text: string) {
+  return text.split(/(\*\*[^*\n]+\*\*|~~[^~\n]+~~)/g).map((p, i) => {
+    if (/^\*\*[^*]+\*\*$/.test(p)) return <b key={i}>{p.slice(2, -2)}</b>;
+    if (/^~~[^~]+~~$/.test(p)) return <s key={i} style={{ opacity: 0.6 }}>{p.slice(2, -2)}</s>;
+    return p;
+  });
+}
+
 export default function ChatWindow() {
   const chats = useChats();
   const { user } = useAuth();
@@ -163,7 +172,7 @@ export default function ChatWindow() {
                     <span className={nameClass[m.author]}>{m.name}</span>
                     <span className="transcript__time">{m.queued ? 'typing… visitor sees this in a few seconds' : m.time}</span>
                   </div>
-                  <div className="transcript__text">{m.text}</div>
+                  <div className="transcript__text">{richText(m.text)}</div>
                 </div>
               ))}
             </div>

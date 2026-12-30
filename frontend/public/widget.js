@@ -248,7 +248,19 @@
     });
   }
 
+  /** Text with links, **bold** and ~~struck~~ prices (used for plan cards). Never HTML from the server. */
   function linkify(node, text) {
+    var parts = String(text).split(/(\*\*[^*\n]+\*\*|~~[^~\n]+~~)/g);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (!p) continue;
+      if (/^\*\*[^*]+\*\*$/.test(p)) { var b = document.createElement('b'); b.textContent = p.slice(2, -2); node.appendChild(b); }
+      else if (/^~~[^~]+~~$/.test(p)) { var st = document.createElement('s'); st.textContent = p.slice(2, -2); st.style.opacity = '.6'; node.appendChild(st); }
+      else links(node, p);
+    }
+  }
+
+  function links(node, text) {
     var re = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, last = 0, m;
     while ((m = re.exec(text))) {
       if (m.index > last) node.appendChild(document.createTextNode(text.slice(last, m.index)));
