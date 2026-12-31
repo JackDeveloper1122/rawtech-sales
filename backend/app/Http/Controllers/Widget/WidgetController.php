@@ -130,6 +130,9 @@ class WidgetController extends Controller
         }
 
         @set_time_limit(90);
+        if (! empty($in['typing'])) {
+            \Illuminate\Support\Facades\Cache::put("visitor-typing-{$chat->id}", 1, 8); // so the reply waits for the rest of their message
+        }
         if (! $this->agent->tick($chat)) {
             $this->agent->maybeNudge($chat, (bool) ($in['typing'] ?? false));
         }

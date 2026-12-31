@@ -54,6 +54,13 @@ class SalesAgent
             if (! $c->reply_due_at || $c->reply_due_at->isFuture() || $c->owner !== 'agent' || ! $c->isOpen()) {
                 return false;
             }
+            // Still typing: wait for the rest of their message (up to 25s after their last one), then answer it all at once.
+            $lastAt = $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('created_at');
+            if (Cache::has("visitor-typing-{$c->id}") && $lastAt && \Illuminate\Support\Carbon::parse($lastAt)->gt(now()->subSeconds(25))) {
+                $c->update(['reply_due_at' => now()->addSeconds(2)]);
+
+                return false;
+            }
             $c->update(['reply_due_at' => null]);
             $this->reply($c);
 
@@ -195,9 +202,19 @@ class SalesAgent
         }
 
         $tier = $this->needsSmartModel($c) && $this->budget->level() === 'ok' ? 'smart' : 'chat';
+        $answering = (int) $c->messages()->where('author', 'visitor')->max('id');
 
         try {
             $data = $this->ask($c, $tier);
+            if ((int) $c->messages()->where('author', 'visitor')->max('id') > $answering) {
+                Log::info('Reply dropped: the visitor wrote again while it was being written', ['conversation' => $c->id]);
+                $c->refresh();
+                if (! $c->reply_due_at) {
+                    $c->update(['reply_due_at' => now()->addSeconds(1)]);
+                }
+
+                return;
+            }
         } catch (Throwable $e) {
             Log::warning('Sales agent reply failed', ['conversation' => $c->id, 'error' => $e->getMessage()]);
             $lastVisitor = (int) $c->messages()->where('author', 'visitor')->max('id');
@@ -363,6 +380,11 @@ class SalesAgent
         $bubbles = $this->ensurePrice($c, $bubbles, $handoff);
         $bubbles = $this->noRepeatAsks($c, $bubbles);
         $bubbles = $this->noRepeatQuestions($c, $bubbles);
+        $hadSomething = $bubbles !== [];
+        $bubbles = $this->notJustSaid($c, $bubbles);
+        if ($hadSomething && $bubbles === [] && ! $handoff && ! $this->askedIfAi($c)) {
+            return; // it would only repeat what was just sent: say nothing
+        }
         if ($this->askedIfAi($c)) {
             $bubbles = $this->answerAiQuestion($c, $bubbles);
             $handoff = $handoff ?? ['reason' => 'asked_for_human', 'note' => 'Visitor asked if they are talking to a real person. Please take over.'];
@@ -465,6 +487,24 @@ class SalesAgent
     }
 
     /** Don't ask for a detail again if it was just asked (last 3 team messages) or is already known. */
+    /** Drop any bubble that says nearly the same thing as one of the agent's messages from the last 2 minutes. */
+    private function notJustSaid(Conversation $c, array $bubbles): array
+    {
+        $norm = fn (string $x) => trim(preg_replace('/[^a-z0-9 ]+/', '', strtolower($x)));
+        $recent = $c->messages()->whereIn('author', ['agent', 'human'])->where('created_at', '>=', now()->subMinutes(2))->pluck('body')->map($norm);
+        $out = array_values(array_filter($bubbles, function ($b) use ($recent, $norm) {
+            $n = $norm($b);
+
+            return ! $recent->contains(function ($old) use ($n) {
+                similar_text($old, $n, $pct);
+
+                return $pct >= 75;
+            });
+        }));
+
+        return $out;
+    }
+
     private function askedIfAi(Conversation $c): bool
     {
         $last = (string) $c->messages()->where('author', 'visitor')->reorder('id', 'desc')->value('body');
@@ -1089,6 +1129,7 @@ CONTACT DETAILS (top priority, but at the right moment)
 HONESTY (strict)
 - You are {$persona->name} from the {$brand->name} sales team. Never bring up how you work. If someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one light line that you're the team's virtual assistant and you'll get one of the senior consultants for them (handoff asked_for_human).
 - Trust questions (where you're based, an address they saw, BBB, reviews, "are you legit?"): answer calmly and confidently from COMPANY FACTS (and its FAQs), the way the reps do, then reassure (project manager on every step, 100% rights and royalties, the guarantee if listed) and bring the chat back to their book. If the facts don't cover the exact detail, don't make up names, addresses or numbers: reassure in general terms and offer to have your senior consultant confirm it for them.
+- Never say a message "didn't come through" or that you "didn't catch" it: you can read everything. If it's unclear or split over a few short messages, read them together; if it still sounds odd (e.g. "I have been to the sun"), react warmly, even with a little humour, and ask what they mean ("The sun? That would be a first! Do you mean a trip somewhere sunny, or is it a creative story?").
 - Think like an experienced rep: if something they say doesn't add up (e.g. "sci-fi non-fiction", a real memoir about a trip to Mars, a word count that doesn't match), don't play along. Ask one friendly clarifying question.
 - Never invent book titles, authors you've worked with, past projects, samples, reviews or numbers. If it isn't in COMPANY FACTS, the team answers or the playbook, don't say it.
 - If they point out a mistake, own it in a few words, correct it with the right fact, and move on.

@@ -699,4 +699,43 @@ class WidgetTest extends ApiTestCase
         $this->assertStringContainsString('what is the book about', strtolower($all));
         $this->assertStringNotContainsString('senior consultant, I', $all);
     }
+
+    public function test_quick_second_message_gets_one_combined_reply_not_two(): void
+    {
+        $calls = 0;
+        Http::fake(['api.anthropic.com/*' => function () use (&$calls) {
+            $calls++;
+            if ($calls === 1) { // while the first reply is being written, the visitor sends another message
+                $chat = Conversation::latest('id')->first();
+                $chat->messages()->create(['author' => 'visitor', 'body' => 'its 30 pages', 'sent_at' => now()]);
+                app(\App\Services\Ai\SalesAgent::class)->queueReply($chat, 'its 30 pages');
+            }
+            $text = $calls === 1 ? 'Picture your life story on Amazon.' : 'Thirty pages is a solid start. What part of your life does it cover?';
+
+            return Http::response(['content' => [['type' => 'text', 'text' => json_encode(['messages' => [$text]])]], 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]]);
+        }]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'i want it everywhere, its my autobiography']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $all = Conversation::latest('id')->first()->messages()->where('author', 'agent')->pluck('body')->implode(' | ');
+        $this->assertStringNotContainsString('Picture your life story on Amazon.', $all, 'the out-of-date reply is never sent');
+        $this->assertStringContainsString('Thirty pages is a solid start', $all);
+    }
+
+    public function test_reply_waits_while_the_visitor_is_still_typing(): void
+    {
+        $this->fakeClaude(['messages' => ['Got it!']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'its I have been to su']);
+        $this->travel(10)->seconds();
+        $this->w('/poll', ['token' => $token, 'typing' => true]);
+        $chat = Conversation::latest('id')->first();
+        $this->assertSame(0, $chat->messages()->where('author', 'agent')->where('body', 'Got it!')->count(), 'no reply while they type');
+        $this->travel(20)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $this->assertSame(1, $chat->messages()->where('author', 'agent')->where('body', 'Got it!')->count());
+    }
 }
