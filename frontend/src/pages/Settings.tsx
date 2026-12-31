@@ -346,19 +346,6 @@ function AiTab({ isAdmin }: { isAdmin: boolean }) {
   const [limit, setLimit] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [rules, setRules] = useState<string | null>(null);
-  const [rulesMsg, setRulesMsg] = useState<string | null>(null);
-  const rulesText = rules ?? data?.instructions ?? '';
-  const saveRules = async () => {
-    setRulesMsg(null);
-    try {
-      setData(await api<AiState>('/settings/ai', { method: 'PUT', body: { instructions: rulesText } }));
-      setRules(null);
-      setRulesMsg('Saved. Emily uses these from her next reply.');
-    } catch (err) {
-      setRulesMsg(errorText(err));
-    }
-  };
   const b = data?.budget;
   const pct = b && b.limit > 0 ? Math.min(100, (b.spent / b.limit) * 100) : 0;
 
@@ -424,20 +411,6 @@ function AiTab({ isAdmin }: { isAdmin: boolean }) {
               <button type="submit" className="btn btn--dark" disabled={busy || !limit}>Save</button>
               {msg && <span className="muted">{msg}</span>}
             </form>
-          )}
-          {isAdmin && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              <label htmlFor="ai-rules" style={{ fontWeight: 600 }}>Emily's instructions</label>
-              <span className="muted" style={{ fontSize: 12.5 }}>Your own rules for how the chat agents talk and sell, one per line. They're added to every reply straight away, for all brands. Honesty, prices and hand-off rules always stay in place.</span>
-              <textarea id="ai-rules" className="field" rows={9} maxLength={6000} style={{ fontFamily: 'inherit', lineHeight: 1.5, padding: 10 }}
-                placeholder={"e.g.\n- Always mention the free consultation call before sharing prices.\n- Call the visitor by their first name in every reply once you know it."}
-                value={rulesText} onChange={(e) => setRules(e.target.value)} />
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button type="button" className="btn btn--dark" onClick={saveRules} disabled={rules === null}>Save instructions</button>
-                <span className="muted" style={{ fontSize: 12 }}>{rulesText.length}/6000</span>
-                {rulesMsg && <span className="muted">{rulesMsg}</span>}
-              </div>
-            </div>
           )}
         </>
       )}

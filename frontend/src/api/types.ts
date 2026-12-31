@@ -158,7 +158,6 @@ export interface AiState {
   smart_model: string | null;
   budget: { limit: number; spent: number; level: 'ok' | 'saver' | 'stop'; chats: number; replies: number };
   last_error: { message: string; at: string } | null;
-  instructions?: string;
   ok?: boolean;
   message?: string;
 }

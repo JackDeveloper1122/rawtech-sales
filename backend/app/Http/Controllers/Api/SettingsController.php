@@ -161,16 +161,8 @@ class SettingsController extends Controller
     public function updateAi(Request $request, ChatModel $model, Budget $budget): JsonResponse
     {
         $this->admin($request);
-        $data = $request->validate([
-            'monthly_budget_usd' => ['sometimes', 'required', 'numeric', 'min:0', 'max:10000'],
-            'instructions' => ['sometimes', 'nullable', 'string', 'max:6000'],
-        ]);
-        if (array_key_exists('monthly_budget_usd', $data)) {
-            AppSetting::put('ai_monthly_budget_usd', round((float) $data['monthly_budget_usd'], 2));
-        }
-        if (array_key_exists('instructions', $data)) {
-            AppSetting::put('agent_instructions', trim((string) $data['instructions']));
-        }
+        $data = $request->validate(['monthly_budget_usd' => ['required', 'numeric', 'min:0', 'max:10000']]);
+        AppSetting::put('ai_monthly_budget_usd', round((float) $data['monthly_budget_usd'], 2));
 
         return response()->json($this->aiState($model, $budget));
     }
@@ -209,7 +201,6 @@ class SettingsController extends Controller
             'smart_model' => $model->model('smart'),
             'budget' => $budget->summary(),
             'last_error' => AppSetting::get('ai_last_error'),
-            'instructions' => (string) AppSetting::get('agent_instructions', ''),
             'crm_last' => AppSetting::get('crm_last'),
         ];
     }
