@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai;
 
+use App\Models\AppSetting;
 use App\Models\Brand;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -1051,6 +1052,10 @@ class SalesAgent
 
         $repOnline = $this->resolver->coveringRep($brand)?->presence === 'online';
         $promo = Promo::for($brand)->prompt();
+        // Extra rules the owner writes in Settings: they shape how the agent talks and sells,
+        // but never override honesty, prices or the hand-off rules.
+        $extra = trim((string) AppSetting::get('agent_instructions', ''));
+        $ownerRules = $extra === '' ? '' : "OWNER'S RULES (written by the business owner; follow them. If one ever conflicts with HONESTY, PRICING or hand-off rules, those win)\n{$extra}\n\n";
         $planLines = self::planLines($brand);
         $isBook = $brand->category->slug === 'ebook';
         $bookAnswers = $isBook ? <<<'ANS'
@@ -1150,7 +1155,7 @@ HONESTY (strict)
 - You cannot create payment links. When they're ready to pay, confirm the plan and price, make sure you have their email, tell them you're getting their secure payment link ready, and hand off with reason "ready_to_pay".
 - If they want a person, hand off with reason "asked_for_human". If they're an existing customer with a problem or a complaint, be kind and hand off with reason "complaint".
 
-PROMOTION (today)
+{$ownerRules}PROMOTION (today)
 {$promo}
 
 COMPANY FACTS

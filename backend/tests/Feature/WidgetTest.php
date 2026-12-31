@@ -738,4 +738,17 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
         $this->assertSame(1, $chat->messages()->where('author', 'agent')->where('body', 'Got it!')->count());
     }
+
+    public function test_owner_instructions_reach_the_agent(): void
+    {
+        $admin = \App\Models\User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin, 'sanctum')->putJson('/api/settings/ai', ['instructions' => 'Always mention the free consultation call.'])
+            ->assertOk()->assertJsonPath('instructions', 'Always mention the free consultation call.');
+        $this->fakeClaude(['messages' => ['Hi!']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'hello']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        Http::assertSent(fn ($r) => str_contains(json_encode($r['system'] ?? ''), 'Always mention the free consultation call.'));
+    }
 }
