@@ -13,12 +13,9 @@ import { PageHeader, Section, TableNote } from '../components/ui';
 
 type Tab = 'agents' | 'shortcuts' | 'zendesk' | 'handover' | 'pricing' | 'widget' | 'notifications';
 const tabs: { id: Tab; label: string }[] = [
-  { id: 'agents', label: 'Agents & reps' },
+  { id: 'agents', label: 'Team & reps' },
+  { id: 'widget', label: 'AI & budget' },
   { id: 'shortcuts', label: 'Shortcuts' },
-  { id: 'zendesk', label: 'Zendesk' },
-  { id: 'pricing', label: 'Pricing rules' },
-  { id: 'handover', label: 'Handover rules' },
-  { id: 'widget', label: 'AI agent & budget' },
   { id: 'notifications', label: 'Notifications' },
 ];
 

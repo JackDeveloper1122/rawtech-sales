@@ -128,6 +128,45 @@ class ConversationController extends Controller
     }
 
     /** History list with search and filters. */
+    /** Chats waiting for a person: approvals, "real person?", ready to pay, anything the agent handed over. */
+    public function needsYou(): JsonResponse
+    {
+        $labels = [
+            'custom_quote' => 'Custom price to approve', 'approval' => 'Price to approve', 'ready_to_pay' => 'Ready to pay',
+            'asked_for_human' => 'Asked for a real person', 'callback' => 'Wants a callback', 'send_details' => 'Wants details sent',
+            'complaint' => 'Complaint', 'out_of_scope' => 'Question Emily can\'t answer', 'other' => 'Needs a person',
+        ];
+        $chats = Conversation::with('visitor', 'brand.region', 'brand.category', 'persona', 'messages')
+            ->where('status', 'open')
+            ->where(fn ($w) => $w->whereNotNull('needs_rep')->orWhereNotNull('pending_approval'))
+            ->latest('updated_at')->limit(100)->get();
+
+        return response()->json([
+            'count' => $chats->count(),
+            'data' => $chats->map(fn (Conversation $c) => [
+                'id' => $c->id,
+                'visitor' => $c->visitor->displayName(),
+                'visitor_id' => $c->visitor->public_id,
+                'brand' => $c->brand->name,
+                'agent' => $c->persona->name,
+                'reason' => $c->pending_approval ? 'Price to approve: '.($c->pending_approval['formatted'] ?? '') : ($labels[$c->needs_rep] ?? 'Needs a person'),
+                'note' => $c->needs_rep_note,
+                'can_approve' => (bool) $c->pending_approval,
+                'owner' => $c->owner,
+                'since' => $c->updated_at->toIso8601String(),
+                'summary' => Present::summary($c),
+            ])->values(),
+        ]);
+    }
+
+    /** "Handled": take it off the Needs you list without taking over the chat. */
+    public function dismiss(Conversation $conversation): JsonResponse
+    {
+        $conversation->update(['needs_rep' => null, 'needs_rep_note' => null]);
+
+        return $this->fresh($conversation);
+    }
+
     public function history(Request $request): JsonResponse
     {
         $data = $request->validate([

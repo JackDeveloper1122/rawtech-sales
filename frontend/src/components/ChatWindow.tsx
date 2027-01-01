@@ -190,6 +190,12 @@ export default function ChatWindow() {
             </div>
           )}
 
+          {convo.summary && convo.summary.length > 0 && (
+            <div className="brief" aria-label="Chat summary">
+              {convo.summary.map((line, i) => <div key={i} className={i === 0 ? 'brief__who' : ''}>{line}</div>)}
+            </div>
+          )}
+
           {convo.needs_rep && !convo.approval && isOpen && (
             <div className="approval" role="status">
               <span><b>{convo.ai_agent} needs you:</b> {convo.needs_rep_note ?? 'Please take over.'}</span>

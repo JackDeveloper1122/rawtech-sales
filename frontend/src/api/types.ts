@@ -99,6 +99,7 @@ export interface ApiConversation {
   approval: Approval | null;
   needs_rep: string | null;
   needs_rep_note: string | null;
+  summary?: string[];
   hot: boolean;
   reply_due: string | null;
   won_amount: string | null;

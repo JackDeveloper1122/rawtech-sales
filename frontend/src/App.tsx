@@ -17,6 +17,7 @@ import Monitor from './pages/Monitor';
 import Brands from './pages/Brands';
 import Settings from './pages/Settings';
 import Playbook from './pages/Playbook';
+import NeedsYou from './pages/NeedsYou';
 
 /** Zendesk sends the admin back to the dashboard with ?code=…&state=… after they click Allow. */
 function ZendeskReturn() {
@@ -54,7 +55,8 @@ function Workspace() {
           <Sidebar />
           <main className="content">
             <Routes>
-              <Route path="/" element={<Home />} />
+              <Route path="/" element={user.role === 'admin' ? <Home /> : <Navigate to="/needs-you" replace />} />
+              <Route path="/needs-you" element={<NeedsYou />} />
               <Route path="/visitors" element={<Visitors />} />
               <Route path="/history" element={<History />} />
               <Route path="/monitor" element={<Monitor />} />

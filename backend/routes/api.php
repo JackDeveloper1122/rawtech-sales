@@ -26,6 +26,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/visitors/{publicId}', [VisitorController::class, 'update']);
 
     Route::get('/history', [ConversationController::class, 'history']);
+    Route::get('/needs-you', [ConversationController::class, 'needsYou']);
+    Route::post('/conversations/{conversation}/dismiss', [ConversationController::class, 'dismiss']);
     Route::get('/conversations/{conversation}', [ConversationController::class, 'show']);
     Route::post('/conversations/{conversation}/take-over', [ConversationController::class, 'takeOver']);
     Route::post('/conversations/{conversation}/hand-back', [ConversationController::class, 'handBack']);

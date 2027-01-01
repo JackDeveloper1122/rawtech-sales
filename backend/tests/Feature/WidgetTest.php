@@ -746,4 +746,26 @@ class WidgetTest extends ApiTestCase
         $q = substr_count($cfg->json('greeting').' '.$cfg->json('greeting2'), '?');
         $this->assertSame(1, $q);
     }
+
+    public function test_needs_you_lists_chats_waiting_for_a_person_with_a_summary(): void
+    {
+        $this->fakeClaude(['messages' => ['Got it.']]);
+        $token = $this->start();
+        $this->w('/messages', ['token' => $token, 'text' => 'are you a real person?']);
+        $this->travel(30)->seconds();
+        $this->w('/poll', ['token' => $token]);
+        $chat = Conversation::latest('id')->first();
+        $chat->visitor->update(['name' => 'Mike', 'email' => 'mike@example.com', 'lead' => ['need' => 'army memoir, 40 pages']]);
+
+        $rep = \App\Models\User::factory()->create(['role' => 'rep']);
+        $res = $this->actingAs($rep, 'sanctum')->getJson('/api/needs-you')->assertOk();
+        $item = collect($res->json('data'))->firstWhere('id', $chat->id);
+        $this->assertSame('Asked for a real person', $item['reason']);
+        $this->assertSame('Mike · army memoir, 40 pages', $item['summary'][0]);
+        $this->assertStringContainsString('Has email · No phone', $item['summary'][2]);
+        $before = $res->json('count');
+
+        $this->actingAs($rep, 'sanctum')->postJson("/api/conversations/{$chat->id}/dismiss")->assertOk();
+        $this->assertSame($before - 1, $this->actingAs($rep, 'sanctum')->getJson('/api/needs-you')->json('count'));
+    }
 }

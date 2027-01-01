@@ -145,12 +145,62 @@ class Present
             'approval' => $c->pending_approval,
             'needs_rep' => $c->needs_rep,
             'needs_rep_note' => $c->needs_rep_note,
+            'summary' => self::summary($c),
             'hot' => (bool) $c->hot_at,
             'reply_due' => $c->reply_due_at?->toIso8601String(),
             'won_amount' => $c->won_amount ? $c->brand->region->money($c->won_amount) : null,
             'messages' => $c->messages->map(fn ($m) => self::message($m, $c))->values(),
             'past_chats' => $past,
         ];
+    }
+
+    /**
+     * The 3-line brief a rep reads before jumping in: who and what, what was offered, what's still missing.
+     * Built from what the chat already knows, so it costs nothing and is always current.
+     */
+    public static function summary(Conversation $c): array
+    {
+        $c->loadMissing('visitor', 'brand.region', 'brand.category', 'messages');
+        $v = $c->visitor;
+        $lead = $v->lead ?? [];
+        $need = trim((string) ($lead['need'] ?? ''));
+        $who = $v->name ?: 'Visitor';
+
+        // What was offered: the last plan card or price the team sent.
+        $offer = null;
+        foreach ($c->messages->whereIn('author', ['agent', 'human'])->sortByDesc('id') as $m) {
+            if (preg_match('/\*\*([^*]+)\*\*(?:.*?)\*\*((?:\$|£|AU\$)[\d,.]+)\*\*/s', $m->body, $x)) {
+                $offer = trim($x[1]).' '.$x[2];
+                if (preg_match('/Start with \*\*([^*]+)\*\*/', $m->body, $s)) {
+                    $offer .= ", start {$s[1]}";
+                }
+                break;
+            }
+            if (preg_match('/([A-Z][\w &+-]{3,60}?)\s*(?:is|at|for)?\s*((?:\$|£|AU\$)[\d,]+(?:\.\d\d)?)/', $m->body, $x)) {
+                $offer = trim($x[1]).' '.$x[2];
+                break;
+            }
+        }
+        $coupon = null;
+        if ($c->brand->category->slug === 'ebook') {
+            $team = $c->messages->whereIn('author', ['agent', 'human'])->pluck('body')->implode(' ');
+            if (preg_match('/coupon ([A-Z0-9]{4,})/', $team, $x)) {
+                $coupon = $x[1];
+            }
+        }
+
+        $lines = [trim($who.($need !== '' ? ' · '.$need : ''))];
+        $lines[] = $offer ? 'Offered: '.$offer.($coupon ? " (coupon {$coupon})" : '') : ($coupon ? "Coupon {$coupon} given, no price yet" : 'No price shared yet');
+        $third = [$v->email ? 'Has email' : 'No email', $v->phone ? 'Has phone' : 'No phone'];
+        if (! empty($lead['stage'])) {
+            $third[] = 'Stage: '.$lead['stage'];
+        }
+        if (! empty($lead['budget'])) {
+            $third[] = 'Budget: '.$lead['budget'];
+        }
+        $lines[] = implode(' · ', $third);
+
+        return $lines;
     }
 
     public static function rep(User $u): array

@@ -11,14 +11,15 @@ interface MonitorData {
   brands: { brand: string; region: string; category: string; agent: string | null; chats: number; won: number; revenue: string }[];
 }
 
-export default function Monitor() {
+export default function Monitor({ embedded = false }: { embedded?: boolean }) {
   const [range, setRange] = useState<Range>('today');
   const { data, error } = useApi<MonitorData>(`/monitor?range=${range}`, 15000);
   const s = data?.stats;
 
   return (
     <>
-      <PageHeader title="Monitor" />
+      {!embedded && <PageHeader title="Monitor" />}
+      {embedded && <h2 style={{ fontSize: 15, margin: '28px 0 10px' }}>Performance</h2>}
       <div className="toolbar">
         <Segmented label="Time range" value={range} onChange={setRange} options={[
           { value: 'now', label: 'Last 30 mins' }, { value: 'today', label: 'Today' }, { value: '7d', label: 'Last 7 days' },

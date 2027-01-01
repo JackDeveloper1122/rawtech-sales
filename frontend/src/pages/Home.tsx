@@ -1,6 +1,7 @@
 import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
 import { useLive } from '../state/live';
+import Monitor from './Monitor';
 import { PageHeader, PresenceDot, Section, Stats, TableNote } from '../components/ui';
 
 export default function Home() {
@@ -74,6 +75,7 @@ export default function Home() {
           </table>
         </div>
       </Section>
+      <Monitor embedded />
     </>
   );
 }

@@ -18,6 +18,9 @@ export const BrandsIcon = (p: P) => (
 export const SettingsIcon = (p: P) => (
   <svg aria-hidden="true" className={p.className} viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" /></svg>
 );
+export const NeedsIcon = (p: P) => (
+  <svg aria-hidden="true" className={p.className} viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7v4l-2 3v1h18v-1l-2-3V9a7 7 0 0 0-7-7zm0 20a3 3 0 0 0 3-3H9a3 3 0 0 0 3 3z" /></svg>
+);
 export const TeamIcon = (p: P) => (
   <svg aria-hidden="true" className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="12" r="5" /><circle cx="16" cy="12" r="5" /></svg>
 );
