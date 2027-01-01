@@ -549,6 +549,16 @@ class WidgetTest extends ApiTestCase
         }
     }
 
+    public function test_book_brands_without_plans_get_the_brain_plan_list(): void
+    {
+        $b = Brand::where('public_key', self::KEY)->firstOrFail();
+        $b->plans()->delete();
+        $this->seed(\Database\Seeders\BookBrainPlansSeeder::class);
+        $this->assertGreaterThanOrEqual(4, $b->fresh()->plans()->count());
+        $this->seed(\Database\Seeders\BookBrainPlansSeeder::class);
+        $this->assertSame(4, $b->fresh()->plans()->count());
+    }
+
     public function test_quiet_visitor_follow_ups_are_saved_with_the_first_message(): void
     {
         $token = $this->start();

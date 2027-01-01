@@ -181,7 +181,7 @@ function AddBrand({ agentNames, onCancel, onSaved }: {
       <div className="draft__snippet">
         <b>What happens next</b>
         <span className="muted">You get a chat snippet for this site. Paste it before &lt;/body&gt; on every page.</span>
-        <span className="muted">Reading the site automatically (plans, FAQs, tone) comes with the AI brain.</span>
+        <span className="muted">{category === 'ebook' ? 'The chat starts selling with the E-book brain as soon as the brand is Live.' : 'Add the plans above so the agent can quote them.'}</span>
       </div>
     </form>
   );
