@@ -256,6 +256,7 @@ function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
 function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: () => void; onSaved: () => void }) {
   const [status, setStatus] = useState(brand.status);
   const [color, setColor] = useState(String(brand.profile?.color ?? '#1B1A8C'));
+  const [domains, setDomains] = useState(((brand.profile?.extra_domains as string[] | undefined) ?? []).join(', '));
   const [plans, setPlans] = useState<EditPlan[]>(
     (brand.plans ?? []).map((p) => ({ name: p.name, price: toMoney(p.price), regular: toMoney(p.regular_price), floor: toMoney(p.floor), features: (p.features ?? []).join('; ') })),
   );
@@ -283,7 +284,7 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         method: 'PUT',
         body: {
           name: brand.name, url: brand.url, category: brand.category, region: brand.region, status,
-          profile: { ...(brand.profile ?? {}), ...facts, color, promo_name: promo.promo_name.trim(), promo_slots: promo.promo_slots ? Number(promo.promo_slots) : null, promo_booked: promo.promo_booked ? Number(promo.promo_booked) : 0, promo_ends: promo.promo_ends || null, promo_coupon: promo.promo_coupon.trim().toUpperCase() },
+          profile: { ...(brand.profile ?? {}), ...facts, color, extra_domains: domains.split(/[\s,]+/).map((d) => d.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').toLowerCase()).filter(Boolean).slice(0, 10), promo_name: promo.promo_name.trim(), promo_slots: promo.promo_slots ? Number(promo.promo_slots) : null, promo_booked: promo.promo_booked ? Number(promo.promo_booked) : 0, promo_ends: promo.promo_ends || null, promo_coupon: promo.promo_coupon.trim().toUpperCase() },
           plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({
             name: p.name.trim(),
             price: toMinor(p.price),
@@ -314,6 +315,12 @@ function BrandEditor({ brand, onCancel, onSaved }: { brand: ApiBrand; onCancel: 
         </select>
         <label htmlFor="bcolor" className="muted">Chat color</label>
         <input id="bcolor" type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 40, height: 30, border: 0, background: 'none', padding: 0 }} />
+      </div>
+
+      <div>
+        <label htmlFor="bdomains"><b>Other domains</b></label>
+        <p className="muted" style={{ margin: '4px 0 8px' }}>The chat works on {brand.url.replace(/^https?:\/\//, '').replace(/\/.*$/, '')} and its subdomains. Add any other domains this brand uses, separated by commas.</p>
+        <input id="bdomains" className="field" style={{ width: '100%', maxWidth: 560 }} placeholder="e.g. bookpublishingmarvel.co, bpm-offers.com" value={domains} onChange={(e) => setDomains(e.target.value)} />
       </div>
 
       <div>
