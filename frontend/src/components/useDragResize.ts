@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
-const KEY = 'rt-chat-window-rect';
+const KEY = 'rt-chat-window-rect-v2';
 const MIN_W = 560;
 const MIN_H = 420;
 const GAP = 8;
