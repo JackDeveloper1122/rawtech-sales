@@ -9,7 +9,7 @@ import { loadPrefs, savePrefs, type NotifyPrefs } from '../components/Notifier';
 import { categoryLabel, shiftLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
-import { PageHeader, Section, TableNote } from '../components/ui';
+import { PageHeader, Section, SkelLines, TableNote } from '../components/ui';
 
 type Tab = 'agents' | 'shortcuts' | 'zendesk' | 'handover' | 'pricing' | 'widget' | 'notifications';
 const tabs: { id: Tab; label: string }[] = [
@@ -49,7 +49,7 @@ export default function Settings() {
           ))}
         </div>
         <div className="settings__main">
-          {!settings && <p className="muted" style={{ padding: 20 }}>Loading…</p>}
+          {!settings && <div style={{ padding: 20 }}><SkelLines lines={6} /></div>}
           {settings && tab === 'agents' && <AgentsTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
           {settings && tab === 'shortcuts' && <ShortcutsTab settings={settings} reload={reloadSettings} />}
           {settings && tab === 'pricing' && <PricingTab settings={settings} isAdmin={isAdmin} reload={reloadSettings} />}
@@ -365,7 +365,7 @@ function AiTab({ isAdmin }: { isAdmin: boolean }) {
     <section className="section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <h2 style={{ margin: 0, fontSize: 14 }}>AI agent</h2>
       {error && <span className="tone-lost">{error}</span>}
-      {!data && !error && <span className="muted">Loading…</span>}
+      {!data && !error && <SkelLines lines={6} />}
       {data && (
         <>
           <div className="facts">

@@ -3,7 +3,7 @@ import { useApi } from '../api/useApi';
 import type { HistoryRow } from '../api/types';
 import { since } from '../lib/format';
 import { useChats } from '../state/chats';
-import { ErrorBar, PageHeader, TableNote } from '../components/ui';
+import { ErrorBar, PageHeader, TableNote, SkelRows } from '../components/ui';
 
 type Filter = 'all' | 'agent' | 'human' | 'won';
 
@@ -62,7 +62,7 @@ export default function History() {
             <th scope="col" style={{ width: '57%' }}>Messages</th>
           </tr></thead>
           <tbody>
-            {loading && !data && <TableNote cols={5}>Loading…</TableNote>}
+            {loading && !data && <SkelRows cols={5} />}
             {data && rows.length === 0 && <TableNote cols={5}>No chats match.</TableNote>}
             {rows.map((r) => (
               <tr key={r.id}>

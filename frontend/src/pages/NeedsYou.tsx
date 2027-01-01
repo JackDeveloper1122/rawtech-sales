@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useApi } from '../api/useApi';
 import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
-import { PageHeader, Section } from '../components/ui';
+import { PageHeader, Section, Skel } from '../components/ui';
 
 export interface NeedsYouItem {
   id: number;
@@ -41,10 +41,17 @@ export default function NeedsYou() {
   return (
     <>
       <PageHeader title="Needs you" />
-      <Section title="Chats waiting for a person" right={data ? `${items.length} waiting` : 'Loading…'}>
+      <Section title="Chats waiting for a person" right={data ? `${items.length} waiting` : ''}>
         {error && <p className="tone-lost">{error}</p>}
         {data && items.length === 0 && <p className="muted needs-empty">All clear. Nothing is waiting for you right now.</p>}
         <div className="needs-list">
+          {!data && !error && [0, 1, 2].map((n) => (
+            <div key={n} className="needs-card" aria-hidden="true">
+              <div className="needs-card__top"><Skel w={150} h={12} /><Skel w={140} h={10} /></div>
+              <Skel w="60%" h={13} /><Skel w="45%" h={11} /><Skel w="50%" h={11} />
+              <div className="needs-card__actions"><Skel w={86} h={30} r={4} /><Skel w={76} h={30} r={4} /></div>
+            </div>
+          ))}
           {items.map((it) => (
             <article key={it.id} className="needs-card">
               <div className="needs-card__top">

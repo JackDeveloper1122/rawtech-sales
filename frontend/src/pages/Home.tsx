@@ -4,7 +4,7 @@ import { useApi } from '../api/useApi';
 import type { TeamRow } from '../api/types';
 import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
-import { ErrorBar, PageHeader, PresenceDot, Segmented } from '../components/ui';
+import { ErrorBar, PageHeader, PresenceDot, Segmented, Skel } from '../components/ui';
 import type { NeedsYouItem } from './NeedsYou';
 
 type Range = 'today' | '7d';
@@ -44,7 +44,7 @@ export default function Home() {
           <Segmented label="Time range" value={range} onChange={setRange} options={[
             { value: 'today', label: 'Today' }, { value: '7d', label: 'Last 7 days' },
           ]} />
-          <span className="muted home__live">{data ? <><span className="live-dot" />Live</> : 'Loading…'}</span>
+          <span className="muted home__live">{data ? <><span className="live-dot" />Live</> : <Skel w={44} h={10} />}</span>
         </div>
         <ErrorBar message={error} />
 
@@ -58,7 +58,7 @@ export default function Home() {
           ].map((k) => (
             <div key={k.label} className="kpi">
               <div className="kpi__label">{k.label}</div>
-              <div className="kpi__value">{k.value ?? dash}</div>
+              <div className="kpi__value">{k.value ?? (data ? dash : <Skel w={k.label === 'Revenue' ? 90 : 44} h={24} style={{ marginTop: 4 }} />)}</div>
             </div>
           ))}
         </div>
@@ -70,6 +70,12 @@ export default function Home() {
                 <h2>Needs you {waiting.length > 0 && <span className="panel__count">{waiting.length}</span>}</h2>
                 <Link to="/needs-you" className="panel__link">View all</Link>
               </header>
+              {!needs && [0, 1, 2].map((n) => (
+                <div key={n} className="row-item" aria-hidden="true">
+                  <div className="row-item__main"><Skel w={110} h={9} /><Skel w="70%" h={12} style={{ marginTop: 7 }} /><Skel w={150} h={9} style={{ marginTop: 7 }} /></div>
+                  <Skel w={78} h={28} r={4} />
+                </div>
+              ))}
               {needs && waiting.length === 0 && <p className="panel__empty">All clear. Nothing is waiting for you.</p>}
               {waiting.slice(0, 3).map((it) => (
                 <div key={it.id} className="row-item">
@@ -87,6 +93,9 @@ export default function Home() {
 
             <section className="panel">
               <header className="panel__head"><h2>Brands</h2><span className="muted">{range === 'today' ? 'Today' : 'Last 7 days'}</span></header>
+              {!data && [0, 1, 2].map((n) => (
+                <div key={n} className="skel-item" aria-hidden="true"><Skel w="45%" h={12} /><Skel w={30} h={12} /></div>
+              ))}
               {data && brands.length === 0 && <p className="panel__empty">No chats in this period yet.</p>}
               {brands.length > 0 && (
                 <table className="mini-table">
@@ -106,12 +115,15 @@ export default function Home() {
 
           <section className="panel">
             <header className="panel__head"><h2>Team</h2><span className="muted">{(() => { const n = reps.filter((r) => r.presence === 'online').length; return `${n} rep${n === 1 ? '' : 's'} online`; })()}</span></header>
-            <div className="ai-line">
+            {!data && [0, 1, 2, 3].map((n) => (
+              <div key={n} className="skel-item" aria-hidden="true"><span style={{ flex: 1 }}><Skel w="55%" h={12} /><Skel w="35%" h={9} style={{ marginTop: 6 }} /></span><Skel w={24} h={12} /></div>
+            ))}
+            {data && <div className="ai-line">
               <span className="dot dot--ai" />
               <span><b>{aiOnline} AI agents</b> online</span>
               <span className="push muted">{aiChats} active chats</span>
-            </div>
-            <table className="mini-table">
+            </div>}
+            {data && <table className="mini-table">
               <thead><tr><th>Rep</th><th>Active</th><th>Won</th></tr></thead>
               <tbody>
                 {reps.map((m) => (
@@ -125,7 +137,7 @@ export default function Home() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table>}
           </section>
         </div>
       </div>

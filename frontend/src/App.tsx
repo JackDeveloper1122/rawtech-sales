@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { api } from './api/client';
 import Sidebar from './components/Sidebar';
+import logoMark from './assets/logo-mark.svg';
 import ChatWindow from './components/ChatWindow';
 import ChatDock from './components/ChatDock';
 import { AuthProvider, useAuth } from './state/auth';
@@ -44,7 +45,7 @@ function ZendeskReturn() {
 
 function Workspace() {
   const { user, ready } = useAuth();
-  if (!ready) return <div className="boot" aria-busy="true">Loading…</div>;
+  if (!ready) return <div className="boot" aria-busy="true" aria-label="Loading"><img src={logoMark} alt="" className="boot__logo" /></div>;
   if (!user) return <Login />;
 
   return (

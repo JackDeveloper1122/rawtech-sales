@@ -18,7 +18,7 @@ export default function ChatDock() {
             onClick={() => (active ? minimize() : openChat(id))}
           >
             <span className="dock__swatch" style={{ background: c?.visitor.color ?? '#B0B6BC' }} />
-            {c?.visitor.name ?? 'Loading…'}
+            {c?.visitor.name ?? <span className="skel" style={{ width: 70, height: 10, borderRadius: 5, opacity: .35 }} />}
             {c?.approval && <span className="dock__alert" title="Needs your approval" />}
           </button>
         );

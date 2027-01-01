@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApi } from '../api/useApi';
 import type { TeamRow } from '../api/types';
 import { categoryLabel } from '../lib/format';
-import { ErrorBar, PageHeader, PresenceDot, Section, Segmented, Stats, TableNote } from '../components/ui';
+import { ErrorBar, PageHeader, PresenceDot, Section, Segmented, Stats, TableNote, SkelRows } from '../components/ui';
 
 type Range = 'now' | 'today' | '7d';
 interface MonitorData {
@@ -24,7 +24,7 @@ export default function Monitor({ embedded = false }: { embedded?: boolean }) {
         <Segmented label="Time range" value={range} onChange={setRange} options={[
           { value: 'now', label: 'Last 30 mins' }, { value: 'today', label: 'Today' }, { value: '7d', label: 'Last 7 days' },
         ]} />
-        <span className="push muted">{data ? 'Live' : 'Loading…'}</span>
+        <span className="push muted">{data ? 'Live' : ''}</span>
       </div>
       <ErrorBar message={error} />
       <Stats items={[
@@ -49,7 +49,7 @@ export default function Monitor({ embedded = false }: { embedded?: boolean }) {
               <th scope="col" style={{ width: '13%' }}>Covers</th>
             </tr></thead>
             <tbody>
-              {!data && <TableNote cols={8}>Loading…</TableNote>}
+              {!data && <SkelRows cols={8} />}
               {data?.team.map((m) => (
                 <tr key={m.id}>
                   <th scope="row"><PresenceDot kind={m.kind} presence={m.presence} />{m.name}</th>
@@ -80,7 +80,7 @@ export default function Monitor({ embedded = false }: { embedded?: boolean }) {
               <th scope="col" style={{ width: '12%' }}>Revenue</th>
             </tr></thead>
             <tbody>
-              {!data && <TableNote cols={7}>Loading…</TableNote>}
+              {!data && <SkelRows cols={7} />}
               {data?.brands.length === 0 && <TableNote cols={7}>No brands yet.</TableNote>}
               {data?.brands.map((b) => (
                 <tr key={b.brand}>

@@ -54,7 +54,27 @@ export default function ChatWindow() {
 
   if (!activeId) return null;
   if (!convo) {
-    return <section className="chat-window chat-window--loading" aria-busy="true"><span className="muted">Loading chat…</span></section>;
+    const S = ({ w, h = 12, r = 6 }: { w: number | string; h?: number; r?: number }) => <span className="skel" style={{ width: w, height: h, borderRadius: r }} />;
+    return (
+      <section className="chat-window" aria-busy="true" aria-label="Loading chat">
+        <div className="chat-window__bar"><S w={110} h={12} /><span style={{ marginLeft: 'auto' }} /><S w={80} h={26} r={4} /></div>
+        <div className="chat-window__body">
+          <div className="chat-main">
+            <div className="brief"><S w="40%" /><S w="70%" h={10} /></div>
+            <div className="transcript">
+              {[['in', '45%'], ['out', '60%'], ['out', '38%'], ['in', '52%'], ['out', '66%']].map(([side, w], i) => (
+                <div key={i} className={`bub-row bub-row--${side} bub-row--first`} style={{ width: '78%' }}><S w={w!} h={34} r={14} /></div>
+              ))}
+            </div>
+            <div className="composer" style={{ height: 96 }} />
+          </div>
+          <aside className="chat-side cw-side">
+            <div className="cw-card"><div className="cw-person"><S w={40} h={40} r={20} /><span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><S w="70%" /><S w="50%" h={9} /></span></div><S w="100%" h={28} /><S w="100%" h={28} /></div>
+            <div className="cw-card"><S w="30%" h={9} /><S w="90%" /><S w="70%" /><S w="80%" /></div>
+          </aside>
+        </div>
+      </section>
+    );
   }
 
   const visitor = convo.visitor;

@@ -5,7 +5,7 @@ import type { ApiBrand, Category, Region } from '../api/types';
 import { categoryLabel } from '../lib/format';
 import { useAuth } from '../state/auth';
 import { useLive } from '../state/live';
-import { ErrorBar, PageHeader, Section, TableNote } from '../components/ui';
+import { ErrorBar, PageHeader, Section, TableNote, SkelLines, SkelRows } from '../components/ui';
 import { RowActions } from '../components/RowActions';
 
 const statusLabel: Record<ApiBrand['status'], string> = { draft: 'Draft', live: 'Live', prices_changed: 'Prices changed', paused: 'Paused' };
@@ -63,7 +63,7 @@ export default function Brands() {
             </tr></thead>
             <tbody>
               {rowError && <TableNote cols={8}><span className="tone-lost" role="alert">{rowError}</span></TableNote>}
-              {list.loading && !list.data && <TableNote cols={8}>Loading…</TableNote>}
+              {list.loading && !list.data && <SkelRows cols={8} />}
               {list.data?.length === 0 && <TableNote cols={8}>No brands yet.</TableNote>}
               {list.data?.map((b) => (
                 <tr key={b.id} className={selected === b.id ? 'row--selected' : ''}>
@@ -204,7 +204,7 @@ function BrandDetail({ id, onClose }: { id: number; onClose: () => void }) {
     <section className="draft" aria-label="Brand details">
       <div className="draft__form">
         {error && <span className="tone-lost">{error}</span>}
-        {!data && !error && <span className="muted">Loading…</span>}
+        {!data && !error && <div style={{ gridColumn: '1 / -1' }}><SkelLines lines={6} /></div>}
         {data && !editing && (
           <>
             <span>Brand</span><b>{data.name}</b>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useAuth } from '../state/auth';
 
@@ -87,4 +87,33 @@ export function TableNote({ cols, children }: { cols: number; children: ReactNod
 export function ErrorBar({ message }: { message: string | null }) {
   if (!message) return null;
   return <div className="error-bar" role="alert">{message}</div>;
+}
+
+/** Grey shimmering placeholder block. */
+export function Skel({ w = '100%', h = 12, r = 6, style }: { w?: number | string; h?: number; r?: number; style?: CSSProperties }) {
+  return <span className="skel" aria-hidden="true" style={{ width: w, height: h, borderRadius: r, ...style }} />;
+}
+
+/** Placeholder table rows while a table loads. */
+export function SkelRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
+  const widths = ['70%', '55%', '80%', '45%', '60%', '40%', '65%', '50%'];
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden="true" className="skel-row">
+          {Array.from({ length: cols }, (_, c) => <td key={c}><Skel w={widths[(r + c) % widths.length]} /></td>)}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** A few stacked placeholder lines (forms, detail panels). */
+export function SkelLines({ lines = 5 }: { lines?: number }) {
+  const widths = ['40%', '90%', '75%', '85%', '60%', '70%'];
+  return (
+    <div className="skel-lines" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: lines }, (_, i) => <Skel key={i} w={widths[i % widths.length]} h={i === 0 ? 14 : 11} />)}
+    </div>
+  );
 }

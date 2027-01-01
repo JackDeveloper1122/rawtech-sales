@@ -3,7 +3,7 @@ import type { ApiVisitor } from '../api/types';
 import { ago } from '../lib/format';
 import { useChats } from '../state/chats';
 import { useLive } from '../state/live';
-import { PageHeader, Section, Segmented, TableNote } from '../components/ui';
+import { PageHeader, Section, Segmented, SkelLines, TableNote } from '../components/ui';
 import { VisitorDetails, placeName } from '../components/VisitorDetails';
 
 type GroupBy = 'activity' | 'brand' | 'lead';
@@ -53,7 +53,7 @@ export default function Visitors() {
         <input id="vsearch" className="search push" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      {!visitors && <div className="empty">Loading visitors…</div>}
+      {!visitors && <div style={{ padding: '18px 30px' }}><SkelLines lines={6} /></div>}
       {visitors && filtered.length === 0 && <div className="empty">{q ? 'No visitors match your search.' : 'No visitors on your sites right now.'}</div>}
 
       {view === 'visual' ? (
