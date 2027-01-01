@@ -345,9 +345,14 @@ class WidgetController extends Controller
             'agent' => $persona->name,
             'color' => preg_match('/^#[0-9a-f]{6}$/i', $p['color'] ?? '') ? $p['color'] : '#1B1A8C',
             'greeting' => $greeting,
-            'greeting2' => $p['greeting2'] ?? ($brand->category->slug === 'ebook'
-                ? "I'm here to help with writing, editing, publishing and marketing. What's your book about?"
-                : "I'm here to help with design, development and SEO. What's your business about?"),
+            // One question across both welcome lines: if the first already asks, the second doesn't.
+            'greeting2' => $p['greeting2'] ?? match (true) {
+                str_contains($greeting, '?') => $brand->category->slug === 'ebook'
+                    ? "I'm here to help with writing, editing, publishing and marketing."
+                    : "I'm here to help with design, development and SEO.",
+                $brand->category->slug === 'ebook' => "I'm here to help with writing, editing, publishing and marketing. What's your book about?",
+                default => "I'm here to help with design, development and SEO. What's your business about?",
+            },
             'title' => $p['agent_title'] ?? ($brand->category->slug === 'ebook' ? 'Senior Book Consultant' : 'Senior Web Consultant'),
             'header' => $p['header'] ?? 'Chat Now',
             'bar_title' => $p['bar_title'] ?? 'Senior Consultant',

@@ -221,7 +221,7 @@ class WidgetTest extends ApiTestCase
         $this->w('/poll', ['token' => $token]);
 
         $chat = Conversation::latest('id')->first();
-        $this->assertSame(1, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count()); // one+two+three; the repeat "what's your book about?" is dropped
+        $this->assertSame(2, $chat->messages()->where('author', 'agent')->where('sent_at', '>', now())->count()); // one+two+three, then the book question
 
         $this->asRep('Megan');
         $this->postJson("/api/conversations/{$chat->id}/take-over")->assertOk()->assertJsonPath('owner', 'human');
@@ -737,5 +737,13 @@ class WidgetTest extends ApiTestCase
         $this->travel(20)->seconds();
         $this->w('/poll', ['token' => $token]);
         $this->assertSame(1, $chat->messages()->where('author', 'agent')->where('body', 'Got it!')->count());
+    }
+
+    public function test_welcome_asks_only_one_question(): void
+    {
+        $token = $this->start();
+        $cfg = $this->w('/session', ['token' => $token])->assertOk();
+        $q = substr_count($cfg->json('greeting').' '.$cfg->json('greeting2'), '?');
+        $this->assertSame(1, $q);
     }
 }

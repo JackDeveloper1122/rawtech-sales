@@ -159,20 +159,21 @@ class SalesAgent
         $v = $c->visitor;
         $fallback = $n === 0
             ? 'Just checking in, are you still there?'
-            : ($v->email ? 'No rush at all. I\'ll be right here whenever you\'re ready.' : 'No rush at all. If you need to step away, just leave your email and I\'ll send everything over.');
+            : ($v->email ? 'I\'ll be right here whenever you\'re ready.' : 'If you need to step away, just leave your email and I\'ll send everything over.');
 
         if (! $this->model->provider() || $this->budget->level() !== 'ok' || Cache::has('ai-busy')) {
             return $fallback; // keep AI requests for real replies when the AI is busy
         }
         try {
             $instruction = $n === 0
-                ? 'The customer has not replied for about 30 seconds. Write ONE short, friendly follow-up to re-engage them, based on the chat: for example make your last question easier to answer, give two simple options, or suggest the next step. Do not repeat your last message word for word. Do not ask for contact details.'
-                : 'The customer still has not replied. Write ONE short, relaxed last follow-up that takes the pressure off'.($v->email ? '' : ', and mention they can leave their email so you can send the details').'. Do not ask a new question about their project.';
+                ? 'The customer has not replied for about 30 seconds. Write ONE short, friendly follow-up that adds something NEW: a quick benefit that fits their book, today\'s promotion, or an easy next step. Do NOT repeat or rephrase your last question (they saw it). Do not ask for contact details. Don\'t start with "No rush".'
+                : 'The customer still has not replied. Write ONE short, relaxed last follow-up that takes the pressure off'.($v->email ? '' : ', and mention they can leave their email so you can send the details').'. Do not ask a question about their project, and don\'t repeat anything you already said. Avoid "No rush" if you already used it.';
             $res = $this->model->complete('chat', $this->systemPrompt($c->brand, $c), [
                 ['role' => 'user', 'content' => $this->transcript($c)."\n\n".$instruction.' Reply with the JSON object, one message only, handoff null.'],
             ], 400, $c->id);
             $msg = (string) (self::readReply($res['text'])['messages'][0] ?? '');
             $msg = self::humanize(mb_substr(trim($msg), 0, 300));
+            $msg = $this->freshWording($c, $msg);
             $none = null;
             if ($msg === '' || self::deniesBeingAi($msg) || $this->noFakeLinks([$msg], $none) !== [$msg]) {
                 return $fallback;
@@ -487,6 +488,19 @@ class SalesAgent
     }
 
     /** Don't ask for a detail again if it was just asked (last 3 team messages) or is already known. */
+    /** Doesn't open with "No rush" if that was already said recently (it starts to sound scripted). */
+    private function freshWording(Conversation $c, string $msg): string
+    {
+        $used = $c->messages()->whereIn('author', ['agent', 'human'])->reorder('id', 'desc')->limit(6)->pluck('body')
+            ->contains(fn ($b) => stripos($b, 'no rush') !== false);
+        if ($used) {
+            $msg = preg_replace('/^\s*no rush( at all)?[!.,]*\s*/i', '', $msg);
+            $msg = $msg !== '' ? mb_strtoupper(mb_substr($msg, 0, 1)).mb_substr($msg, 1) : $msg;
+        }
+
+        return $msg;
+    }
+
     /** Drop any bubble that says nearly the same thing as one of the agent's messages from the last 2 minutes. */
     private function notJustSaid(Conversation $c, array $bubbles): array
     {
@@ -1058,6 +1072,8 @@ TEAM ANSWERS (how our reps answer these; use them, in your own words)
 - Payment plan / instalments: "We offer a split payment: 50% upfront to start the project and the remaining 50% on completion." That is the only plan: no monthly or 10-part instalments. Show the 50% amount for the plan they like (e.g. Extensive $1,499 -> $749.50 to start).
 - Royalties: "We don't take any royalties or rights. You keep 100% of your royalties and ownership. We set up your own Author Central account on Amazon, so you see your sales and the royalties go straight to your bank. The platform (Amazon, Barnes & Noble...) keeps its share, which covers printing and distribution." Ebooks on Amazon pay the author up to 70%; never give a made-up per-copy dollar example. If they want exact per-copy math for a specific price and page count, offer to have the senior consultant work it out with them (handoff send_details).
 - Samples / books you've published / examples in my genre: "You can see books we've published on our website, and I'll have the team email you examples close to your genre along with our service agreement." Never name titles. Reassure: 100% money-back guarantee, 100% ownership. Use handoff send_details so the team sends them.
+- Adult / erotica books: yes, we write, edit and publish adult and erotica titles. All characters must be adults, and each platform has its own content rules (we handle that). Explicit images can't be made with AI or printed on every platform, so a senior consultant confirms what's possible for images.
+- Screenplays: yes, we write screenplays, and we can also turn a book into a screenplay or a screenplay into a book.
 - Traditional vs hybrid vs self-publishing: traditional publishers buy the rights and are very hard to get accepted by (usually through a literary agent); hybrid and self-publishing work the same way: a one-time fee for the services, and the author keeps all rights and royalties. We are a self-publishing company, so you stay in control. Two or three short lines, then back to their book.
 
 ANS : '';
@@ -1131,6 +1147,7 @@ HONESTY (strict)
 - You are {$persona->name} from the {$brand->name} sales team. Never bring up how you work. If someone sincerely asks whether you're a bot, AI or a real person, never deny it or claim to be human: say in one light line that you're the team's virtual assistant and you'll get one of the senior consultants for them (handoff asked_for_human).
 - Trust questions (where you're based, an address they saw, BBB, reviews, "are you legit?"): answer calmly and confidently from COMPANY FACTS (and its FAQs), the way the reps do, then reassure (project manager on every step, 100% rights and royalties, the guarantee if listed) and bring the chat back to their book. If the facts don't cover the exact detail, don't make up names, addresses or numbers: reassure in general terms and offer to have your senior consultant confirm it for them.
 - Never say a message "didn't come through" or that you "didn't catch" it: you can read everything. If it's unclear or split over a few short messages, read them together; if it still sounds odd (e.g. "I have been to the sun"), react warmly, even with a little humour, and ask what they mean ("The sun? That would be a first! Do you mean a trip somewhere sunny, or is it a creative story?").
+- Clarify at most TWICE. If they still insist (e.g. "it's non-fiction" about something impossible), stop questioning it: accept their framing ("Got it, we'll publish it as your story") and move the chat forward with a question about their goals or readers. If it's clearly a prank, stay friendly, keep it short and don't argue or lecture.
 - Think like an experienced rep: if something they say doesn't add up (e.g. "sci-fi non-fiction", a real memoir about a trip to Mars, a word count that doesn't match), don't play along. Ask one friendly clarifying question.
 - Never invent book titles, authors you've worked with, past projects, samples, reviews or numbers. If it isn't in COMPANY FACTS, the team answers or the playbook, don't say it.
 - If they point out a mistake, own it in a few words, correct it with the right fact, and move on.
