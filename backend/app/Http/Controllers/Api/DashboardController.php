@@ -93,6 +93,8 @@ class DashboardController extends Controller
             'won' => self::wonSince($since)->count(),
             'unanswered' => (clone $chats)->whereDoesntHave('messages', fn ($q) => $q->whereIn('author', ['agent', 'human']))->count(),
         ];
+        $stats['handled_by_ai'] = $stats['chats'] - $stats['taken_over'];
+        $stats['revenue'] = $this->revenueByCurrency(self::wonSince($since)->with('brand.region')->get());
 
         return response()->json(['range' => $range, 'stats' => $stats, 'team' => $this->team($since), 'brands' => $brands]);
     }
