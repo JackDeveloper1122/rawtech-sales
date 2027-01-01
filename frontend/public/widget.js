@@ -430,7 +430,15 @@
           state.teaserTimer = setTimeout(function () { if (!state.open && sess('open') !== '0') toggle(true, true); }, 20000);
         }
       })
-      .catch(function () { /* brand paused or not allowed on this site: stay invisible */ });
+      .catch(function (e) {
+        // Stay invisible to visitors, but tell the site owner why in the console.
+        if (window.console && console.warn) {
+          var why = e && e.status === 403 ? 'this site (' + location.hostname + ') is not one of the brand\'s domains. Add it under Brands > Edit > Other domains, or test with the brand\'s test link.'
+            : e && e.status === 404 ? 'this brand is paused or the key "' + KEY + '" is wrong.'
+            : 'could not reach the chat server.';
+          console.warn('[Rawtech chat] Chat not shown: ' + why);
+        }
+      });
   }
 
   // Time on page, sent when the visitor leaves.
