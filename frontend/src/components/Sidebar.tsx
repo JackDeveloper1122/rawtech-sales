@@ -1,9 +1,7 @@
-import { useState } from 'react';
 import logoMark from '../assets/logo-mark.svg';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../state/auth';
-import { useLive } from '../state/live';
-import { BrandsIcon, HistoryIcon, HomeIcon, NeedsIcon, SettingsIcon, TeamIcon, VisitorsIcon } from './Icons';
+import { BrandsIcon, HistoryIcon, HomeIcon, NeedsIcon, SettingsIcon, VisitorsIcon } from './Icons';
 import { useApi } from '../api/useApi';
 import type { Rep } from '../api/types';
 
@@ -18,10 +16,7 @@ const links = [
 ];
 
 export default function Sidebar() {
-  const [teamOpen, setTeamOpen] = useState(true);
   const { user, setPresence } = useAuth();
-  const { home } = useLive();
-  const online = (home?.team ?? []).filter((m) => m.presence === 'online');
   const { data: needs } = useApi<{ count: number }>('/needs-you', 8000);
   const waiting = needs?.count ?? 0;
   const isAdmin = user?.role === 'admin';
@@ -45,20 +40,6 @@ export default function Sidebar() {
           {badge && waiting > 0 && <span className="nav-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
         </NavLink>
       ))}
-      <button type="button" className="team-head" aria-expanded={teamOpen} onClick={() => setTeamOpen((o) => !o)}>
-        <TeamIcon /><span className="label">Team</span>
-      </button>
-      {teamOpen && (
-        <div className="team-list">
-          <div className="team-all">View all<span className="count-pill">{online.length}</span></div>
-          {online.map((m) => (
-            <div key={m.id} className="team-member">
-              <span className={`dot ${m.kind === 'agent' ? 'dot--ai' : 'dot--online'}`} />
-              {m.name}
-            </div>
-          ))}
-        </div>
-      )}
 
     </nav>
   );
