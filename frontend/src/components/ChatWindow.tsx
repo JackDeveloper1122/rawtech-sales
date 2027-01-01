@@ -118,7 +118,7 @@ export default function ChatWindow() {
 
   const status = !isOpen
     ? `Chat ended · ${convo.status === 'won' ? `Won ${convo.won_amount ?? ''}` : convo.status === 'lost' ? 'Lost' : 'Closed'}`
-    : isAgent ? `${convo.ai_agent} (AI) is replying · Actions › Take over to reply yourself`
+    : isAgent ? `${convo.ai_agent} (AI) is replying`
       : mine ? `You are replying · ${visitor.name} sees ${convo.ai_agent}`
         : `${convo.rep} is replying`;
 
@@ -136,6 +136,10 @@ export default function ChatWindow() {
         <span className="dock__swatch" style={{ background: visitor.color }} />
         <span className="chat-window__title">{visitor.name}</span>
         <span className="chat-window__sub">{convo.brand.region} · {convo.brand.name}</span>
+        <span className={`cw-status${!isOpen ? ' cw-status--ended' : mine ? ' cw-status--you' : ''}`}>{status}</span>
+        {isOpen && !mine && (
+          <button type="button" className="cw-take" disabled={busy} onPointerDown={(e) => e.stopPropagation()} onClick={() => run(() => chats.takeOver(activeId))}>Take over</button>
+        )}
         {menu.length > 0 && (
           <div className="actions">
             <button type="button" className="actions__btn" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>Actions ▾</button>
@@ -159,22 +163,34 @@ export default function ChatWindow() {
               <button type="button" className={tab === 'current' ? 'on' : ''} onClick={() => setTab('current')}>{isOpen ? 'Current chat' : 'This chat'}</button>
               <button type="button" className={tab === 'past' ? 'on' : ''} onClick={() => setTab('past')}>Past chats ({convo.past_chats.length})</button>
             </div>
-            <span className="muted" style={{ fontSize: 12 }}>{status}</span>
           </div>
 
           {chats.error && <div className="error-bar" role="alert">{chats.error}</div>}
 
+          {tab === 'current' && convo.summary && convo.summary.length > 0 && (
+            <div className="brief" aria-label="Chat summary">
+              {convo.summary.map((line, i) => <span key={i} className={i === 0 ? 'brief__who' : ''}>{line}</span>)}
+            </div>
+          )}
+
           {tab === 'current' ? (
             <div className="transcript" ref={transcriptRef} aria-live="polite">
-              {convo.messages.map((m) => (
-                <div key={m.id} className={`transcript__msg${m.author === 'note' ? ' transcript__msg--note' : ''}${m.queued ? ' transcript__msg--queued' : ''}`}>
-                  <div className="transcript__meta">
-                    <span className={nameClass[m.author]}>{m.name}</span>
-                    <span className="transcript__time">{m.queued ? 'typing… visitor sees this in a few seconds' : m.time}</span>
+              {convo.messages.map((m, i) => {
+                const prev = convo.messages[i - 1];
+                const first = !prev || prev.name !== m.name || prev.author !== m.author;
+                const side = m.author === 'visitor' ? 'in' : m.author === 'note' ? 'note' : 'out';
+                return (
+                  <div key={m.id} className={`bub-row bub-row--${side}${first ? ' bub-row--first' : ''}${m.queued ? ' bub-row--queued' : ''}`}>
+                    {first && (
+                      <div className="bub-meta">
+                        <span className={nameClass[m.author]}>{m.author === 'note' ? `Note · ${m.name}` : m.name}</span>
+                        <span className="bub-time">{m.queued ? 'sending in a few seconds…' : m.time}</span>
+                      </div>
+                    )}
+                    <div className={`bub bub--${side}${m.author === 'human' ? ' bub--human' : ''}`} title={m.time}>{richText(m.text)}</div>
                   </div>
-                  <div className="transcript__text">{richText(m.text)}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="transcript past-list">
@@ -187,12 +203,6 @@ export default function ChatWindow() {
                   </span>
                 </button>
               ))}
-            </div>
-          )}
-
-          {convo.summary && convo.summary.length > 0 && (
-            <div className="brief" aria-label="Chat summary">
-              {convo.summary.map((line, i) => <div key={i} className={i === 0 ? 'brief__who' : ''}>{line}</div>)}
             </div>
           )}
 
@@ -257,42 +267,68 @@ export default function ChatWindow() {
           )}
         </div>
 
-        <aside className="chat-side" aria-label="Visitor details" key={visitor.id}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <div className="big-avatar" style={{ background: visitor.color }}>{initials(visitor.name)}</div>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label className="sr-only" htmlFor="v-name">Name</label>
-              <input id="v-name" className="side-input" defaultValue={visitor.name.startsWith('Visitor ') ? '' : visitor.name} placeholder="Add name" onBlur={(e) => save('name', e.target.value)} />
-              <label className="sr-only" htmlFor="v-email">Email</label>
-              <input id="v-email" className="side-input" type="email" defaultValue={visitor.email ?? ''} placeholder="Add email" onBlur={(e) => save('email', e.target.value)} />
+        <aside className="chat-side cw-side" aria-label="Visitor details" key={visitor.id}>
+          <div className="cw-card">
+            <div className="cw-person">
+              <div className="big-avatar" style={{ background: visitor.color }}>{initials(visitor.name)}</div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <label className="sr-only" htmlFor="v-name">Name</label>
+                <input id="v-name" className="cw-name" defaultValue={visitor.name.startsWith('Visitor ') ? '' : visitor.name} placeholder="Add name" onBlur={(e) => save('name', e.target.value)} />
+                <div className="cw-sub">{convo.brand.name}</div>
+              </div>
             </div>
+            <ContactRow id="v-email" label="Email" type="email" value={visitor.email ?? ''} onSave={(v) => save('email', v)} />
+            <ContactRow id="v-phone" label="Phone" value={visitor.phone ?? ''} onSave={(v) => save('phone', v)} />
           </div>
-          <label className="sr-only" htmlFor="v-phone">Phone</label>
-          <input id="v-phone" className="side-input" defaultValue={visitor.phone ?? ''} placeholder="Add phone number" onBlur={(e) => save('phone', e.target.value)} />
-          <label className="sr-only" htmlFor="v-notes">Visitor notes</label>
-          <textarea id="v-notes" className="side-notes" placeholder="Add visitor notes" defaultValue={visitor.notes ?? ''} onBlur={(e) => save('notes', e.target.value)} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12 }}>Tags</span>
-            <div className="tags">{visitor.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
+
+          <div className="cw-stats">
+            <div><b>{visitor.lead_score || '-'}</b><span>Lead score</span></div>
+            <div><b>{visitor.visits}</b><span>Visits</span></div>
+            <div><b>{duration(visitor.time_on_site)}</b><span>On site</span></div>
           </div>
-          <div className="side-stats">
-            <div><b>{visitor.lead_score || '-'}</b><span className="muted" style={{ fontSize: 12 }}>Lead score</span></div>
-            <div><b>{visitor.visits}</b><span className="muted" style={{ fontSize: 12 }}>Visits</span></div>
-            <div><b>{duration(visitor.time_on_site)}</b><span className="muted" style={{ fontSize: 12 }}>Time on site</span></div>
+
+          <div className="cw-card">
+            <div className="cw-label">Lead</div>
+            <div className="cw-kv"><span>Need</span><b>{visitor.lead.need ?? '-'}</b></div>
+            <div className="cw-kv"><span>Stage</span><b>{visitor.lead.stage ?? '-'}</b></div>
+            <div className="cw-kv"><span>Budget</span><b>{visitor.lead.budget ?? '-'}</b></div>
           </div>
-          <VisitorDetails visitor={visitor} />
-          <div className="side-box">
-            <b>Lead</b>
-            <span className="muted">Need: {visitor.lead.need ?? '-'}</span>
-            <span className="muted">Stage: {visitor.lead.stage ?? '-'} · Budget: {visitor.lead.budget ?? '-'}</span>
+
+          <div className="cw-card">
+            <label className="cw-label" htmlFor="v-notes">Notes</label>
+            <textarea id="v-notes" className="cw-notes" placeholder="Add visitor notes" defaultValue={visitor.notes ?? ''} onBlur={(e) => save('notes', e.target.value)} />
+            {visitor.tags.length > 0 && <div className="tags" style={{ marginTop: 8 }}>{visitor.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>}
           </div>
-          <div className="side-box">
-            <b>Visitor path</b>
+
+          <details className="cw-fold">
+            <summary>Visitor info</summary>
+            <VisitorDetails visitor={visitor} mapHeight={110} />
+          </details>
+          <details className="cw-fold">
+            <summary>Pages visited ({visitor.path.length})</summary>
             {visitor.path.length === 0 && <span className="muted">-</span>}
-            {visitor.path.map((p, i) => <span key={`${p}-${i}`} className="muted cell-ellipsis" style={{ maxWidth: 'none' }}>{p}</span>)}
-          </div>
+            {visitor.path.map((p, k) => <div key={`${p}-${k}`} className="muted cell-ellipsis" style={{ maxWidth: 'none', fontSize: 12.5 }}>{p}</div>)}
+          </details>
         </aside>
       </div>
     </section>
+  );
+}
+
+/** Email / phone field with a copy button. Saves on blur. */
+function ContactRow({ id, label, value, type = 'text', onSave }: { id: string; label: string; value: string; type?: string; onSave: (v: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const copy = () => {
+    const v = ref.current?.value ?? '';
+    if (!v) return;
+    void navigator.clipboard?.writeText(v).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); });
+  };
+  return (
+    <div className="cw-contact">
+      <label htmlFor={id}>{label}</label>
+      <input ref={ref} id={id} type={type} defaultValue={value} placeholder={`Add ${label.toLowerCase()}`} onBlur={(e) => onSave(e.target.value)} />
+      <button type="button" className="cw-copy" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
   );
 }
