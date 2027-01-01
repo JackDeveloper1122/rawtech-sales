@@ -7,6 +7,7 @@ namespace App\Support;
  * ("Standard Publishing Plan $359 instead of $999 (65% OFF)"). Used when a new book brand is
  * created without plans; edit any brand's prices afterwards in the brand editor.
  * US and AU come from the past chats. UK has no chats yet, so it mirrors the US numbers in £.
+ * Every region gets a ghostwriting plan (AU's is the US plan converted to A$).
  */
 class BookLadder
 {
@@ -19,7 +20,8 @@ class BookLadder
     {
         // [today, regular, lowest] per plan, in cents
         $prices = match ($region) {
-            'AU' => ['std' => [99900, 199900, 85000], 'legacy' => [199900, 399900, 149900], 'ext' => [499900, 999900, 299900], 'ghost' => null],
+            // AU ghostwriting: the US plan in A$ (about 1.6x), until the team sets its own numbers.
+            'AU' => ['std' => [99900, 199900, 85000], 'legacy' => [199900, 399900, 149900], 'ext' => [499900, 999900, 299900], 'ghost' => [149900, 299900, 129900]],
             default => ['std' => [35900, 99900, 19900], 'legacy' => [99900, 299900, 69900], 'ext' => [149900, 449900, 119900], 'ghost' => [89900, 189800, 79900]],
         };
 

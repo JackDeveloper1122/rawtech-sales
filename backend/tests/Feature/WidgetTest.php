@@ -534,6 +534,21 @@ class WidgetTest extends ApiTestCase
         $this->assertContains('Australia Day promotion', \App\Services\Ai\Promo::themes(\Carbon\Carbon::parse('2027-01-24'), 'AU'));
     }
 
+    public function test_any_new_book_brand_gets_the_same_brain_with_local_voice(): void
+    {
+        $admin = \App\Models\User::factory()->create(['role' => 'admin']);
+        foreach (['US' => ['Brainy US Books', 'American', 'awesome'], 'UK' => ['Brainy UK Books', 'British', 'cheers'], 'AU' => ['Brainy AU Books', 'Australian', 'no worries']] as $code => [$name, $spelling, $word]) {
+            $this->actingAs($admin, 'sanctum')->postJson('/api/brands', ['name' => $name, 'url' => 'https://'.strtolower($code).'-brainy.example', 'category' => 'ebook', 'region' => $code])->assertCreated();
+            $b = Brand::where('name', $name)->firstOrFail();
+            $this->assertTrue($b->plans->contains(fn ($p) => str_contains($p->name, 'Ghostwriting')), "$code has a ghostwriting plan");
+            $prompt = app(SalesAgent::class)->systemPrompt($b);
+            $this->assertStringContainsString($name, $prompt);
+            $this->assertStringContainsString("$spelling spelling", $prompt);
+            $this->assertStringContainsString($word, $prompt);
+            $this->assertStringContainsString('with your coupon', SalesAgent::planLines($b));
+        }
+    }
+
     public function test_quiet_visitor_follow_ups_are_saved_with_the_first_message(): void
     {
         $token = $this->start();

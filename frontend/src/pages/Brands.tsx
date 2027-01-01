@@ -120,7 +120,7 @@ function AddBrand({ agentNames, onCancel, onSaved }: {
       const brand = await api<ApiBrand>('/brands', {
         body: {
           name: name.trim(), url: url.trim(), category, region,
-          plans: plans.filter((p) => p.name.trim() && p.price).map((p) => ({ name: p.name.trim(), price: Math.round(parseFloat(p.price) * 100) })),
+          plans: category === 'ebook' ? [] : plans.filter((p) => p.name.trim() && p.price).map((p) => ({ name: p.name.trim(), price: Math.round(parseFloat(p.price) * 100) })),
         },
       });
       onSaved(brand);
@@ -148,6 +148,16 @@ function AddBrand({ agentNames, onCancel, onSaved }: {
           <option value="US">US</option><option value="UK">UK</option><option value="AU">AU</option>
         </select>
         <span>Agent shown as</span><b>{agent ? `${agent} (AI)` : '-'}</b>
+        {category === 'ebook' ? (
+          <>
+            <span>Brain</span>
+            <div className="brain-card">
+              <div className="brain-card__title">Uses the E-book brain · {agent ?? '-'} · {symbol[region]} · {({ US: 'American', UK: 'British', AU: 'Australian' } as Record<Region, string>)[region]} English</div>
+              <div className="muted">Gets the full sales flow, team answers, coupon promotions with 50 slots, and the plan list (Standard, Legacy, Extensive, Ghostwriting) in {symbol[region]}. Only the brand name, website and local wording change.</div>
+              <div className="muted">After saving, add this brand's own facts (address, about) and adjust any prices in the brand editor.</div>
+            </div>
+          </>
+        ) : (<>
         <span>Plans</span>
         <div className="plan-rows">
           {plans.map((p, i) => (
@@ -160,6 +170,7 @@ function AddBrand({ agentNames, onCancel, onSaved }: {
           ))}
           <button type="button" className="btn btn--link" onClick={() => setPlans((ps) => [...ps, { name: '', price: '' }])}>+ Add plan</button>
         </div>
+        </>)}
         <span />
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button type="submit" className="btn btn--dark" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save brand'}</button>

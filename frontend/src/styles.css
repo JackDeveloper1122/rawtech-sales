@@ -601,3 +601,6 @@ b, strong, th, .page-header h1, .section h2 { font-weight: 650; }
 
 .boot__logo { width: 40px; height: 40px; animation: boot-pulse 1.2s ease-in-out infinite; }
 @keyframes boot-pulse { 0%, 100% { opacity: .35; transform: scale(.94); } 50% { opacity: 1; transform: scale(1); } }
+
+.brain-card { border: 1px solid #D7E6F5; background: #F3F8FD; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.brain-card__title { font-weight: 650; color: #1F3A57; }
