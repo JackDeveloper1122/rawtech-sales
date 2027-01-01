@@ -105,7 +105,7 @@ export default function Home() {
           </div>
 
           <section className="panel">
-            <header className="panel__head"><h2>Team</h2><span className="muted">{reps.filter((r) => r.presence === 'online').length} reps online</span></header>
+            <header className="panel__head"><h2>Team</h2><span className="muted">{(() => { const n = reps.filter((r) => r.presence === 'online').length; return `${n} rep${n === 1 ? '' : 's'} online`; })()}</span></header>
             <div className="ai-line">
               <span className="dot dot--ai" />
               <span><b>{aiOnline} AI agents</b> online</span>
